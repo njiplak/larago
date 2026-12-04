@@ -1,0 +1,44 @@
+package passwordresets
+
+import (
+	"go.laravel.com/hash"
+	"go.laravel.com/head"
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+type NewPassword struct {
+	Token    string `json:"token"`
+	Email    string `json:"email" transform:"lowercase"`
+	Password string `json:"password"`
+}
+
+func (f *NewPassword) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Token, rule.Required),
+		rule.Field(&f.Email, rule.Required, rule.Email),
+		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
+	)
+}
+
+func Create(r *web.Request) *web.Response {
+	head.Merge(r, head.Head{Title: "Reset password"})
+
+	return inertia.Render("auth/ResetPassword", inertia.Props{
+		"token": r.PathValue("token"),
+		"email": r.URL.Query().Get("email"),
+	})
+}
+
+func Store(r *web.Request) *web.Response {
+	if _, err := r.Validate[NewPassword](); err != nil {
+		return web.Fail(err)
+	}
+
+	// Mock: the real handler calls auth.ResetPassword[models.User]...
+	inertia.Flash(r, "status", "Your password has been reset.")
+
+	return web.RedirectRoute("login")
+}

@@ -1,10 +1,21 @@
 import '../css/app.css';
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import { toast } from 'sonner';
 
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+
+// This entry also renders on the SSR server, which has no document to listen on...
+if (typeof window !== 'undefined') {
+    router.on('flash', (event) => {
+        const { status } = event.detail.flash;
+        if (typeof status === 'string') {
+            toast.success(status);
+        }
+    });
+}
 
 void createInertiaApp({
     serverHead: true,
