@@ -31,15 +31,7 @@ export default function Profile() {
     );
 }
 
-Profile.layout = [
-    AppLayout,
-    {
-        breadcrumbs: [
-            { title: 'Settings', href: '/settings/profile' },
-            { title: 'Profile', href: '/settings/profile' },
-        ],
-    },
-];
+Profile.layout = [AppLayout, { title: 'Profile', breadcrumbs: [{ title: 'Settings' }] }];
 
 function ProfileForm() {
     const { user } = usePage().props.auth;
