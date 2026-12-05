@@ -2,8 +2,16 @@ package feature_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
+	"go.laravel.com/auth"
+	"go.laravel.com/hash"
+	"go.laravel.com/mailtest"
+	"go.laravel.com/model"
+
+	"app/database/factories"
+	"app/models"
 	"app/tests"
 )
 
@@ -21,12 +29,17 @@ func TestRequestingAResetLinkNeedsAValidEmail(t *testing.T) {
 		AssertRedirectBackWithErrors("email")
 }
 
-func TestRequestingAResetLinkGoesBackToTheForm(t *testing.T) {
+func TestRequestingAResetLinkForAnUnknownEmailLooksTheSame(t *testing.T) {
 	client := tests.New(t)
+	emails := mailtest.New(client)
 
 	client.From("/forgot-password").
-		Post("/forgot-password", url.Values{"email": {"taylor@example.com"}}).
+		Post("/forgot-password", url.Values{"email": {"nobody@example.com"}}).
 		AssertRedirectBackWithoutErrors()
+
+	if sent := emails.Queued[auth.ResetPasswordEmail](); len(sent) != 0 {
+		t.Fatalf("queued %d reset emails for an unknown address", len(sent))
+	}
 }
 
 func TestTheResetPasswordPageReceivesTheTokenAndEmail(t *testing.T) {
@@ -52,13 +65,50 @@ func TestResettingAPasswordNeedsAMatchingConfirmation(t *testing.T) {
 		AssertRedirectBackWithErrors("password")
 }
 
-func TestResettingAPasswordRedirectsToTheLoginPage(t *testing.T) {
+func TestResettingAPasswordNeedsAValidToken(t *testing.T) {
 	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	client.From("/reset-password/forged").
+		Post("/reset-password", url.Values{
+			"token":                 {"forged"},
+			"email":                 {user.Email},
+			"password":              {"new-password"},
+			"password_confirmation": {"new-password"},
+		}).
+		AssertRedirectBackWithErrors("email")
+}
+
+func TestUsersCanResetTheirPasswordWithTheEmailedLink(t *testing.T) {
+	client := tests.New(t)
+	emails := mailtest.New(client)
+	user := client.Create(factories.User)
+
+	client.From("/forgot-password").
+		Post("/forgot-password", url.Values{"email": {user.Email}}).
+		AssertRedirectBackWithoutErrors()
+
+	sent := emails.Queued[auth.ResetPasswordEmail]()
+	if len(sent) != 1 {
+		t.Fatalf("queued %d reset emails, want one", len(sent))
+	}
+	link, err := url.Parse(sent[0].Mailable.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	client.Post("/reset-password", url.Values{
-		"token":                 {"abc123"},
-		"email":                 {"taylor@example.com"},
-		"password":              {"new-password"},
-		"password_confirmation": {"new-password"},
+		"token":                 {strings.TrimPrefix(link.Path, "/reset-password/")},
+		"email":                 {user.Email},
+		"password":              {"brand-new-password"},
+		"password_confirmation": {"brand-new-password"},
 	}).AssertRedirect("/login")
+
+	stored, err := model.Find[models.User](client.Context(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hash.Check("brand-new-password", stored.Password) {
+		t.Fatal("the password was not reset")
+	}
 }

@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    ActivityIcon,
     BellIcon,
     ChartColumnIcon,
     EllipsisIcon,
@@ -9,12 +10,16 @@ import {
     LogOutIcon,
     type LucideIcon,
     SearchIcon,
+    KeyRoundIcon,
+    ShieldCheckIcon,
+    SlidersHorizontalIcon,
+    UserRoundCogIcon,
     UserRoundIcon,
     UsersIcon,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,6 +52,7 @@ interface NavItem {
     title: string;
     icon: LucideIcon;
     href?: string;
+    permission?: string;
 }
 
 const primary: NavItem[] = [
@@ -57,21 +63,27 @@ const primary: NavItem[] = [
     { title: 'Reports', icon: ChartColumnIcon },
 ];
 
-const secondary: NavItem[] = [{ title: 'Profile settings', icon: UserRoundIcon, href: '/settings/profile' }];
-
-// Mock: auth.user stays null until sessions.Store really logs users in...
-const demoUser = { name: 'Demo User', email: 'demo@example.com' };
+const secondary: NavItem[] = [
+    { title: 'Users', icon: UserRoundCogIcon, href: '/setting/users', permission: 'user.view' },
+    { title: 'Roles', icon: ShieldCheckIcon, href: '/setting/roles', permission: 'role.view' },
+    { title: 'Permissions', icon: KeyRoundIcon, href: '/setting/permissions', permission: 'permission.view' },
+    { title: 'App settings', icon: SlidersHorizontalIcon, href: '/setting/settings', permission: 'setting.view' },
+    { title: 'Activity', icon: ActivityIcon, href: '/setting/activities', permission: 'activity.view' },
+    { title: 'Profile settings', icon: UserRoundIcon, href: '/settings/profile' },
+];
 
 export function AppSidebar() {
     const { name, auth } = usePage().props;
     const { url } = usePage();
-    const user = auth.user ?? demoUser;
+    const user = auth.user;
     const [query, setQuery] = useState('');
     const findRef = useRef<HTMLInputElement>(null);
 
     useFocusShortcut('f', findRef);
 
-    const matches = (item: NavItem) => item.title.toLowerCase().includes(query.trim().toLowerCase());
+    const matches = (item: NavItem) =>
+        (item.permission === undefined || auth.permissions.includes(item.permission)) &&
+        item.title.toLowerCase().includes(query.trim().toLowerCase());
     const primaryMatches = primary.filter(matches);
     const secondaryMatches = secondary.filter(matches);
 
@@ -126,45 +138,49 @@ export function AppSidebar() {
                 )}
             </SidebarContent>
 
-            <SidebarFooter>
-                <SidebarMenu>
-                    <SidebarMenuItem className="flex items-center gap-1">
-                        <DropdownMenu>
-                            <DropdownMenuTrigger
-                                render={<SidebarMenuButton size="lg" className="data-open:bg-sidebar-accent" />}
-                            >
-                                <UserAvatar name={user.name} />
-                                <span className="truncate font-medium">{user.name}</span>
-                                <EllipsisIcon className="ml-auto text-muted-foreground" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent side="top" align="end" className="min-w-56">
-                                <DropdownMenuGroup>
-                                    <DropdownMenuLabel className="flex items-center gap-2 text-foreground">
-                                        <UserAvatar name={user.name} />
-                                        <div className="grid text-sm leading-tight">
-                                            <span className="truncate font-medium">{user.name}</span>
-                                            <span className="truncate text-xs text-muted-foreground">{user.email}</span>
-                                        </div>
-                                    </DropdownMenuLabel>
-                                </DropdownMenuGroup>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem render={<Link href="/settings/profile" />}>
-                                    <UserRoundIcon />
-                                    Profile settings
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    render={<Link href="/logout" method="post" as="button" className="w-full" />}
+            {user && (
+                <SidebarFooter>
+                    <SidebarMenu>
+                        <SidebarMenuItem className="flex items-center gap-1">
+                            <DropdownMenu>
+                                <DropdownMenuTrigger
+                                    render={<SidebarMenuButton size="lg" className="data-open:bg-sidebar-accent" />}
                                 >
-                                    <LogOutIcon />
-                                    Log out
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                        <NotificationsMenu />
-                    </SidebarMenuItem>
-                </SidebarMenu>
-            </SidebarFooter>
+                                    <UserAvatar name={user.name} src={auth.avatar} />
+                                    <span className="truncate font-medium">{user.name}</span>
+                                    <EllipsisIcon className="ml-auto text-muted-foreground" />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent side="top" align="end" className="min-w-56">
+                                    <DropdownMenuGroup>
+                                        <DropdownMenuLabel className="flex items-center gap-2 text-foreground">
+                                            <UserAvatar name={user.name} src={auth.avatar} />
+                                            <div className="grid text-sm leading-tight">
+                                                <span className="truncate font-medium">{user.name}</span>
+                                                <span className="truncate text-xs text-muted-foreground">
+                                                    {user.email}
+                                                </span>
+                                            </div>
+                                        </DropdownMenuLabel>
+                                    </DropdownMenuGroup>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem render={<Link href="/settings/profile" />}>
+                                        <UserRoundIcon />
+                                        Profile settings
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        render={<Link href="/logout" method="post" as="button" className="w-full" />}
+                                    >
+                                        <LogOutIcon />
+                                        Log out
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                            <NotificationsMenu />
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                </SidebarFooter>
+            )}
             <SidebarRail />
         </Sidebar>
     );
@@ -215,7 +231,7 @@ function NotificationsMenu() {
     );
 }
 
-function UserAvatar({ name }: { name: string }) {
+function UserAvatar({ name, src }: { name: string; src: string }) {
     const initials = name
         .split(' ')
         .map((word) => word.charAt(0))
@@ -225,6 +241,7 @@ function UserAvatar({ name }: { name: string }) {
 
     return (
         <Avatar>
+            {src && <AvatarImage src={src} alt={name} />}
             <AvatarFallback>{initials}</AvatarFallback>
         </Avatar>
     );

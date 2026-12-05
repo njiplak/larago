@@ -1,8 +1,11 @@
-import { usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { useRef } from 'react';
 import { z } from 'zod';
 
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { FieldGroup } from '@/components/ui/field';
+import { FieldError, FieldGroup } from '@/components/ui/field';
 import { submit, useAppForm } from '@/hooks/use-app-form';
 import AppLayout from '@/layouts/AppLayout';
 
@@ -25,13 +28,94 @@ const passwordSchema = z
 export default function Profile() {
     return (
         <div className="flex max-w-2xl flex-col gap-6">
+            <AvatarForm />
             <ProfileForm />
             <PasswordForm />
+            <TwoFactorLink />
         </div>
     );
 }
 
 Profile.layout = [AppLayout, { title: 'Profile', breadcrumbs: [{ title: 'Settings' }] }];
+
+function AvatarForm() {
+    const { auth, errors } = usePage().props;
+    const input = useRef<HTMLInputElement>(null);
+
+    const upload = (file: File) =>
+        router.post('/settings/avatar', { avatar: file }, { forceFormData: true, preserveScroll: true });
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Avatar</CardTitle>
+                <CardDescription>A JPEG, PNG, or WebP image up to 2 MB.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex items-center gap-4">
+                <Avatar className="size-16">
+                    {auth.avatar && <AvatarImage src={auth.avatar} alt={auth.user?.name} />}
+                    <AvatarFallback>{auth.user?.name.charAt(0).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <div className="flex flex-col gap-2">
+                    <div className="flex gap-2">
+                        <input
+                            ref={input}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                if (file) {
+                                    upload(file);
+                                }
+                                event.target.value = '';
+                            }}
+                        />
+                        <Button size="sm" variant="outline" onClick={() => input.current?.click()}>
+                            Upload new
+                        </Button>
+                        {auth.avatar && (
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => router.delete('/settings/avatar', { preserveScroll: true })}
+                            >
+                                Remove
+                            </Button>
+                        )}
+                    </div>
+                    {errors.avatar && <FieldError errors={[{ message: errors.avatar }]} />}
+                </div>
+            </CardContent>
+        </Card>
+    );
+}
+
+function TwoFactorLink() {
+    const { auth, features } = usePage().props;
+
+    if (!features.twoFactor) {
+        return null;
+    }
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Two-factor authentication</CardTitle>
+                <CardDescription>
+                    {auth.user?.two_factor_confirmed_at
+                        ? 'On. Your account also asks for a code from your authenticator app.'
+                        : 'Off. Add a code from an authenticator app to your sign-in.'}
+                </CardDescription>
+            </CardHeader>
+            <CardContent>
+                <Link href="/settings/two-factor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                    Manage
+                </Link>
+            </CardContent>
+        </Card>
+    );
+}
 
 function ProfileForm() {
     const { user } = usePage().props.auth;

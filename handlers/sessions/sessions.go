@@ -1,11 +1,16 @@
 package sessions
 
 import (
+	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+
+	"app/models"
+	"app/services"
 )
 
 type Login struct {
@@ -33,15 +38,36 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	// Mock: the real login calls auth.Attempt and returns auth.RedirectIntendedRoute("dashboard")...
-	inertia.Flash(r, "status", "Mock: logged in as "+form.Email+".")
+	user, err := auth.Validate[models.User](r, form.Email, form.Password)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if user == nil {
+		return web.Invalid("email", "These credentials do not match our records.")
+	}
 
-	return web.RedirectRoute("dashboard")
+	// The password was right, but the session doesn't start until the second factor is in...
+	if services.From(r).TwoFactor.Enabled(user) {
+		r.Session().Put("login.id", user.ID)
+		r.Session().Put("login.remember", form.Remember)
+		r.Session().Put("login.at", date.Now(r).Unix())
+
+		return web.RedirectRoute("two-factor.login")
+	}
+
+	if err := auth.Login(r, user, form.Remember); err != nil {
+		return web.Fail(err)
+	}
+
+	return auth.RedirectIntendedRoute("dashboard")
 }
 
 func Destroy(r *web.Request) *web.Response {
-	// Mock: the real logout calls auth.Logout and inertia.ClearHistory...
-	inertia.Flash(r, "status", "Mock: logged out.")
+	if err := auth.Logout(r); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.ClearHistory(r)
 
 	return web.RedirectRoute("home")
 }

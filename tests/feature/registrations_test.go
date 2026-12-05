@@ -4,6 +4,10 @@ import (
 	"net/url"
 	"testing"
 
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/mailtest"
+
 	"app/database/factories"
 	"app/models"
 	"app/tests"
@@ -42,13 +46,22 @@ func TestRegisteringNeedsAnUnusedEmail(t *testing.T) {
 		AssertRedirectBackWithErrors("email")
 }
 
-func TestRegisteringRedirectsToTheDashboard(t *testing.T) {
+func TestRegisteringCreatesTheUserLogsThemInAndSendsAVerificationLink(t *testing.T) {
 	client := tests.New(t)
+	emails := mailtest.New(client)
 
 	client.Post("/register", url.Values{
 		"name":                  {"Taylor"},
 		"email":                 {"taylor@example.com"},
 		"password":              {"secret-password"},
 		"password_confirmation": {"secret-password"},
-	}).AssertRedirect("/dashboard")
+	}).
+		AssertRedirect("/dashboard").
+		AssertAuthenticated()
+
+	client.AssertDatabaseHas("users", db.Values{"email": "taylor@example.com", "email_verified_at": nil})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "created", "subject_type": "user"})
+	if sent := emails.Queued[auth.VerificationEmail](); len(sent) != 1 {
+		t.Fatalf("queued %d verification emails, want one", len(sent))
+	}
 }

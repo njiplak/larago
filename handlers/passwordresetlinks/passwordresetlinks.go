@@ -1,11 +1,14 @@
 package passwordresetlinks
 
 import (
+	"go.laravel.com/auth"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+
+	"app/models"
 )
 
 type ForgotPassword struct {
@@ -23,11 +26,15 @@ func Create(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	if _, err := r.Validate[ForgotPassword](); err != nil {
+	form, err := r.Validate[ForgotPassword]()
+	if err != nil {
 		return web.Fail(err)
 	}
 
-	// Mock: the real handler calls auth.SendResetLink[models.User]...
+	if err := auth.SendResetLink[models.User](r, form.Email); err != nil {
+		return web.Fail(err)
+	}
+
 	inertia.Flash(r, "status", "If that email has an account, we've sent it a reset link.")
 
 	return web.Back()

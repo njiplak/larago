@@ -1,6 +1,7 @@
 package passwords
 
 import (
+	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
@@ -15,19 +16,22 @@ type UpdatePassword struct {
 
 func (f *UpdatePassword) Rules() validation.Rules {
 	return validation.For(f,
-		// Mock: add auth.CurrentPassword once this route sits behind auth.Authenticate, since it fails for guests...
-		rule.Field(&f.CurrentPassword, rule.Required),
+		rule.Field(&f.CurrentPassword, rule.Required, auth.CurrentPassword),
 		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
 	)
 }
 
 func Update(r *web.Request) *web.Response {
-	if _, err := r.Validate[UpdatePassword](); err != nil {
+	form, err := r.Validate[UpdatePassword]()
+	if err != nil {
 		return web.Fail(err)
 	}
 
-	// Mock: the real handler calls auth.UpdatePassword...
-	inertia.Flash(r, "status", "Mock: password updated.")
+	if err := auth.UpdatePassword(r, form.Password); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "status", "Password updated.")
 
 	return web.Back()
 }

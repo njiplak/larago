@@ -1,12 +1,15 @@
 package passwordresets
 
 import (
+	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+
+	"app/models"
 )
 
 type NewPassword struct {
@@ -33,11 +36,15 @@ func Create(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	if _, err := r.Validate[NewPassword](); err != nil {
+	form, err := r.Validate[NewPassword]()
+	if err != nil {
 		return web.Fail(err)
 	}
 
-	// Mock: the real handler calls auth.ResetPassword[models.User]...
+	if _, err := auth.ResetPassword[models.User](r, form.Email, form.Token, form.Password); err != nil {
+		return web.Fail(err)
+	}
+
 	inertia.Flash(r, "status", "Your password has been reset.")
 
 	return web.RedirectRoute("login")

@@ -15,6 +15,14 @@ if (typeof window !== 'undefined') {
             toast.success(status);
         }
     });
+
+    // Refusals from repositories.UserMessageError arrive on the "errors" key, which no form field shows...
+    router.on('error', (event) => {
+        const refusal = event.detail.errors.errors;
+        if (typeof refusal === 'string') {
+            toast.error(refusal);
+        }
+    });
 }
 
 void createInertiaApp({

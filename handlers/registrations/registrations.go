@@ -1,6 +1,7 @@
 package registrations
 
 import (
+	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
@@ -10,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/services"
 )
 
 type Register struct {
@@ -38,8 +40,23 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	// Mock: the real sign-up hashes the password, creates the user, then calls auth.Login and auth.SendVerificationLink...
-	inertia.Flash(r, "status", "Mock: registered "+form.Email+".")
+	hashed, err := hash.Make(r, form.Password)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	user := models.User{Name: form.Name, Email: form.Email, Password: hashed}
+	if err := services.From(r).Users.Create(r, &user); err != nil {
+		return web.Fail(err)
+	}
+
+	if err := auth.Login(r, &user, false); err != nil {
+		return web.Fail(err)
+	}
+
+	if err := auth.SendVerificationLink(r, &user); err != nil {
+		return web.Fail(err)
+	}
 
 	return web.RedirectRoute("dashboard")
 }

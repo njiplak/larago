@@ -4,6 +4,10 @@ import (
 	"net/url"
 	"testing"
 
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
 	"app/database/factories"
 	"app/tests"
 )
@@ -30,18 +34,48 @@ func TestLoggingInNeedsAValidEmailAndAPassword(t *testing.T) {
 		AssertSessionHasInput("email", "not-an-email")
 }
 
-func TestLoggingInRedirectsToTheDashboard(t *testing.T) {
+func TestUsersCanLogInAndReachTheDashboard(t *testing.T) {
 	client := tests.New(t)
+	user := client.Create(factories.User)
 
-	client.Post("/login", url.Values{"email": {"taylor@example.com"}, "password": {"password"}}).
-		AssertRedirect("/dashboard")
+	client.Post("/login", url.Values{"email": {user.Email}, "password": {"password"}}).
+		AssertRedirect("/dashboard").
+		AssertAuthenticatedAs(&user)
+
+	client.Get("/dashboard").AssertOK()
+}
+
+func TestLoggingInWithTheWrongPasswordFails(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	client.From("/login").
+		Post("/login", url.Values{"email": {user.Email}, "password": {"wrong-password"}}).
+		AssertRedirectBackWithErrors("email").
+		AssertGuest()
+}
+
+func TestDeletedUsersCannotLogIn(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	if err := model.Update(client.Context(), &user, db.Values{"deleted_at": date.Now(client.Context())}); err != nil {
+		t.Fatal(err)
+	}
+
+	client.From("/login").
+		Post("/login", url.Values{"email": {user.Email}, "password": {"password"}}).
+		AssertRedirectBackWithErrors("email").
+		AssertGuest()
 }
 
 func TestUsersCanLogOut(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
 
-	client.ActingAs(&user).Post("/logout", nil).AssertRedirect("/")
+	client.Post("/login", url.Values{"email": {user.Email}, "password": {"password"}}).AssertAuthenticatedAs(&user)
+
+	client.Post("/logout", nil).AssertRedirect("/").AssertGuest()
+	client.Get("/dashboard").AssertRedirect("/login")
 }
 
 func TestGuestsCannotLogOut(t *testing.T) {

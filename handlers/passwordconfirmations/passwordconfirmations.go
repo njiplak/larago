@@ -2,6 +2,7 @@ package passwordconfirmations
 
 import (
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
@@ -28,8 +29,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	// Mock: the real handler records the confirmation time in the session and returns auth.RedirectIntendedRoute("dashboard")...
-	inertia.Flash(r, "status", "Mock: password confirmed.")
+	r.Session().Put("auth.password_confirmed_at", date.Now(r).Unix())
 
-	return web.RedirectRoute("dashboard")
+	return auth.RedirectIntendedRoute("dashboard")
 }
