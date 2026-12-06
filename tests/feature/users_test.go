@@ -62,7 +62,7 @@ func TestStoringAUserHashesThePasswordAssignsTheRoleAndLogsIt(t *testing.T) {
 	client.AssertDatabaseHas("activity_log", db.Values{
 		"event":        "created",
 		"subject_type": "user",
-		"subject_id":   created.ID,
+		"subject_id":   subjectKey(created.ID),
 		"causer_id":    manager.ID,
 	})
 }
@@ -102,7 +102,7 @@ func TestUpdatingAUserKeepsABlankPasswordAndSwapsTheRole(t *testing.T) {
 	}
 	client.AssertDatabaseHas("model_has_roles", db.Values{"role_id": author.ID, "model_id": target.ID})
 	client.AssertDatabaseMissing("model_has_roles", db.Values{"role_id": editor.ID, "model_id": target.ID})
-	client.AssertDatabaseHas("activity_log", db.Values{"event": "updated", "subject_type": "user", "subject_id": target.ID})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "updated", "subject_type": "user", "subject_id": subjectKey(target.ID)})
 }
 
 func TestDeletingAUserSoftDeletesThemAndRestoreBringsThemBack(t *testing.T) {
@@ -117,7 +117,7 @@ func TestDeletingAUserSoftDeletesThemAndRestoreBringsThemBack(t *testing.T) {
 
 	client.ActingAs(&manager).Post(path+"/restore", nil).AssertRedirect("/setting/users")
 	client.AssertDatabaseHas("users", db.Values{"id": target.ID, "deleted_at": nil})
-	client.AssertDatabaseHas("activity_log", db.Values{"event": "restored", "subject_id": target.ID})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "restored", "subject_id": subjectKey(target.ID)})
 }
 
 func TestBulkDeletingUsersSoftDeletesEachOne(t *testing.T) {

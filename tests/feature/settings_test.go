@@ -45,7 +45,7 @@ func TestUpdatingTheProfileSavesItAndLogsTheChange(t *testing.T) {
 	client.AssertDatabaseHas("activity_log", db.Values{
 		"event":        "updated",
 		"subject_type": "user",
-		"subject_id":   user.ID,
+		"subject_id":   subjectKey(user.ID),
 		"causer_id":    user.ID,
 	})
 }
@@ -97,4 +97,5 @@ func TestUpdatingThePasswordStoresTheNewOne(t *testing.T) {
 	if !hash.Check("brand-new-password", stored.Password) {
 		t.Fatal("the password was not updated")
 	}
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "password-changed", "subject_id": subjectKey(user.ID), "causer_id": user.ID})
 }

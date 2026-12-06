@@ -1,9 +1,14 @@
 package passwords
 
 import (
+	"app/models"
+	"app/notifications"
+	"app/services"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
+	"go.laravel.com/notification"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -28,6 +33,15 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	if err := auth.UpdatePassword(r, form.Password); err != nil {
+		return web.Fail(err)
+	}
+
+	user := models.CurrentUser(r)
+	if err := services.From(r).Activities.RecordAuth(r, "password-changed", user, r.IP()); err != nil {
+		return web.Fail(err)
+	}
+
+	if err := notification.Queue(r, notifications.PasswordChanged{}, user); err != nil {
 		return web.Fail(err)
 	}
 

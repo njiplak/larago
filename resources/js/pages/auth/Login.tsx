@@ -1,6 +1,7 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { z } from 'zod';
 
+import { SocialButtons } from '@/components/social-buttons';
 import { FieldDescription, FieldGroup } from '@/components/ui/field';
 import { submit, useAppForm } from '@/hooks/use-app-form';
 import AuthLayout from '@/layouts/AuthLayout';
@@ -12,6 +13,7 @@ const schema = z.object({
 });
 
 export default function Login() {
+    const { features } = usePage().props;
     const form = useAppForm({
         defaultValues: { email: '', password: '', remember: false },
         validators: { onSubmit: schema },
@@ -23,6 +25,7 @@ export default function Login() {
             <form.AppForm>
                 <form.Form>
                     <FieldGroup>
+                        <SocialButtons />
                         <form.AppField name="email">
                             {(field) => (
                                 <field.TextField
@@ -55,9 +58,11 @@ export default function Login() {
                             {(field) => <field.CheckboxField label="Remember me" />}
                         </form.AppField>
                         <form.SubmitButton>Log in</form.SubmitButton>
-                        <FieldDescription className="text-center">
-                            Don't have an account? <Link href="/register">Sign up</Link>
-                        </FieldDescription>
+                        {features.registration === 'open' && (
+                            <FieldDescription className="text-center">
+                                Don't have an account? <Link href="/register">Sign up</Link>
+                            </FieldDescription>
+                        )}
                     </FieldGroup>
                 </form.Form>
             </form.AppForm>

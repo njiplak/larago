@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { FieldError, FieldGroup } from '@/components/ui/field';
+import { SettingsNav } from '@/components/settings-nav';
 import { submit, useAppForm } from '@/hooks/use-app-form';
 import AppLayout from '@/layouts/AppLayout';
 
@@ -28,6 +29,7 @@ const passwordSchema = z
 export default function Profile() {
     return (
         <div className="flex max-w-2xl flex-col gap-6">
+            <SettingsNav />
             <AvatarForm />
             <ProfileForm />
             <PasswordForm />

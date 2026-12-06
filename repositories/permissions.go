@@ -9,10 +9,11 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/modules"
 )
 
 type PermissionRepository interface {
-	Repository[models.Permission]
+	Repository[models.Permission, int64]
 	FindOrCreate(ctx context.Context, name string) (models.Permission, error)
 	Grouped(ctx context.Context) ([]PermissionGroup, error)
 }
@@ -24,11 +25,11 @@ type PermissionGroup struct {
 }
 
 type permissions struct {
-	CRUD[models.Permission]
+	CRUD[models.Permission, int64]
 }
 
 func NewPermissions() PermissionRepository {
-	return permissions{CRUD[models.Permission]{
+	return permissions{CRUD[models.Permission, int64]{
 		Sorts: []string{"id", "name", "created_at", "updated_at"},
 		Filters: map[string]Filter[models.Permission]{
 			"name":   Partial[models.Permission]("name"),
@@ -44,7 +45,7 @@ func (p permissions) FindOrCreate(ctx context.Context, name string) (models.Perm
 }
 
 func (p permissions) Grouped(ctx context.Context) ([]PermissionGroup, error) {
-	all, err := p.Query().OrderBy("id").Get(ctx)
+	all, err := p.Query(ctx).OrderBy("id").Get(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +69,7 @@ func (p permissions) Grouped(ctx context.Context) ([]PermissionGroup, error) {
 }
 
 func (p permissions) Update(ctx context.Context, permission *models.Permission, values db.Values) error {
-	if models.IsGuardedPermission(permission.Name) {
+	if modules.IsGuarded(permission.Name) {
 		return guardedPermissionError(permission.Name)
 	}
 
@@ -80,7 +81,7 @@ func (p permissions) Delete(ctx context.Context, id any) error {
 	if err != nil {
 		return err
 	}
-	if models.IsGuardedPermission(permission.Name) {
+	if modules.IsGuarded(permission.Name) {
 		return guardedPermissionError(permission.Name)
 	}
 
@@ -88,12 +89,12 @@ func (p permissions) Delete(ctx context.Context, id any) error {
 }
 
 func (p permissions) DeleteMany(ctx context.Context, ids []int64) (int64, error) {
-	names, err := p.Query().WhereIn("id", ids).Pluck[string](ctx, "name")
+	names, err := p.Query(ctx).WhereIn("id", ids).Pluck[string](ctx, "name")
 	if err != nil {
 		return 0, err
 	}
 	for _, name := range names {
-		if models.IsGuardedPermission(name) {
+		if modules.IsGuarded(name) {
 			return 0, guardedPermissionError(name)
 		}
 	}

@@ -10,7 +10,7 @@ import (
 )
 
 type RoleRepository interface {
-	Repository[models.Role]
+	Repository[models.Role, int64]
 	Options(ctx context.Context) ([]models.Role, error)
 	FindOrCreate(ctx context.Context, name string) (models.Role, error)
 	CreateWithPermissions(ctx context.Context, role *models.Role, permissionIDs []int64) error
@@ -21,11 +21,11 @@ type RoleRepository interface {
 var errSuperAdminRole = UserMessageError{Message: "The super-admin role holds every permission and cannot be changed or deleted."}
 
 type roles struct {
-	CRUD[models.Role]
+	CRUD[models.Role, int64]
 }
 
 func NewRoles() RoleRepository {
-	return roles{CRUD[models.Role]{
+	return roles{CRUD[models.Role, int64]{
 		With:  []string{"permissions"},
 		Sorts: []string{"id", "name", "created_at", "updated_at"},
 		Filters: map[string]Filter[models.Role]{
@@ -125,7 +125,7 @@ func (r roles) Delete(ctx context.Context, id any) error {
 }
 
 func (r roles) DeleteMany(ctx context.Context, ids []int64) (int64, error) {
-	protected, err := r.Query().WhereIn("id", ids).WhereEq("name", models.SuperAdmin).Exists(ctx)
+	protected, err := r.Query(ctx).WhereIn("id", ids).WhereEq("name", models.SuperAdmin).Exists(ctx)
 	if err != nil {
 		return 0, err
 	}

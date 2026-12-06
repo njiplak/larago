@@ -1,0 +1,113 @@
+package feature_test
+
+import (
+	"fmt"
+	"net/url"
+	"testing"
+
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+
+	"app/database/factories"
+	"app/models"
+	"app/tests"
+)
+
+func Test<% .Plural %>NeedTheirPermissions(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	client.Get("/<% .Path %>").AssertRedirect("/login")
+	client.ActingAs(&user).Get("/<% .Path %>").AssertForbidden()
+	client.ActingAs(&user).Post("/<% .Path %>", url.Values{}).AssertForbidden()
+}
+<%- with .FirstRequired %>
+
+func Test<% $.Plural %>NeedTheirRequiredFields(t *testing.T) {
+	client := tests.New(t)
+	manager := <% $.Var %>Manager(t, client)
+
+	client.ActingAs(&manager).From("/<% $.Path %>/create").
+		Post("/<% $.Path %>", url.Values{}).
+		AssertRedirectBackWithErrors("<% . %>")
+}
+<%- end %>
+
+func Test<% .Plural %>CanBeCreatedUpdatedAndDeleted(t *testing.T) {
+	client := tests.New(t)
+	manager := <% .Var %>Manager(t, client)
+	input := url.Values{
+<%- range .Fields %>
+		"<% .Column %>": {<% .SampleInput %>},
+<%- end %>
+	}
+
+	client.ActingAs(&manager).Get("/<% .Path %>").AssertOK().AssertInertia("<% .Path %>/Index")
+	client.ActingAs(&manager).Post("/<% .Path %>", input).AssertRedirect("/<% .Path %>")
+	client.AssertDatabaseHas("<% .Table %>", db.Values{
+<%- range .Fields %>
+		"<% .Column %>": <% .SampleStored %>,
+<%- end %>
+	})
+
+	<% .Var %>, err := model.Query[models.<% .Type %>]().Latest("id").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/<% .Path %>/%d", <% .Var %>.ID)
+
+	client.ActingAs(&manager).Get(path + "/edit").AssertOK().AssertInertia("<% .Path %>/Form")
+	client.ActingAs(&manager).Put(path, input).AssertRedirect("/<% .Path %>")
+	client.ActingAs(&manager).Delete(path).AssertRedirect("/<% .Path %>")
+	client.AssertDatabaseHas("activity_log", db.Values{
+		"event":        "deleted",
+		"subject_type": model.MorphName[models.<% .Type %>](),
+		"subject_id":   subjectKey(<% .Var %>.ID),
+	})
+<%- if .SoftDeletes %>
+
+	client.ActingAs(&manager).Post(path+"/restore", nil).AssertRedirect("/<% .Path %>")
+	restored, err := model.Find[models.<% .Type %>](client.Context(), <% .Var %>.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.DeletedAt != nil {
+		t.Fatal("the <% .Noun %> was not restored")
+	}
+<%- else %>
+	client.AssertModelMissing(&<% .Var %>)
+<%- end %>
+}
+
+func Test<% .Plural %>CanBeDeletedInBulk(t *testing.T) {
+	client := tests.New(t)
+	manager := <% .Var %>Manager(t, client)
+	<% .PluralVar %> := client.CreateMany(2, factories.<% .Type %>)
+
+	client.ActingAs(&manager).
+		Post("/<% .Path %>/bulk-delete", url.Values{"ids[]": {fmt.Sprint(<% .PluralVar %>[0].ID), fmt.Sprint(<% .PluralVar %>[1].ID)}}).
+		AssertRedirect("/<% .Path %>")
+
+	client.ActingAs(&manager).Get("/<% .Path %>").AssertProp("<% .PluralVar %>.items", []any{})
+}
+
+func Test<% .Plural %>CanBeExported(t *testing.T) {
+	client := tests.New(t)
+	manager := <% .Var %>Manager(t, client)
+	<% .Var %> := client.Create(factories.<% .Type %>)
+
+	client.ActingAs(&manager).Get("/<% .Path %>/export").
+		AssertOK().
+		AssertHeaderContains("Content-Disposition", "<% .Table %>.csv").
+		AssertSee(fmt.Sprintf("\n%d,", <% .Var %>.ID))
+}
+
+func <% .Var %>Manager(t *testing.T, client *laraveltest.Client) models.User {
+	t.Helper()
+
+	user := client.Create(factories.User)
+	assignRole(t, client, &user, "<% .Snake %>-manager", "<% .Snake %>.view", "<% .Snake %>.create", "<% .Snake %>.update", "<% .Snake %>.delete")
+
+	return user
+}

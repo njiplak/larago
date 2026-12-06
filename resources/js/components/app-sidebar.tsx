@@ -1,26 +1,22 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     ActivityIcon,
     BellIcon,
-    ChartColumnIcon,
+    BoxIcon,
     EllipsisIcon,
-    FolderKanbanIcon,
+    KeyRoundIcon,
     LayoutDashboardIcon,
-    ListTodoIcon,
     LogOutIcon,
     type LucideIcon,
     SearchIcon,
-    KeyRoundIcon,
     ShieldCheckIcon,
     SlidersHorizontalIcon,
     UserRoundCogIcon,
     UserRoundIcon,
-    UsersIcon,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -40,7 +36,6 @@ import {
     SidebarHeader,
     SidebarInput,
     SidebarMenu,
-    SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
     SidebarRail,
@@ -50,30 +45,34 @@ import { useFocusShortcut } from '@/hooks/use-focus-shortcut';
 
 interface NavItem {
     title: string;
-    icon: LucideIcon;
-    href?: string;
-    permission?: string;
+    href: string;
+    icon: string;
 }
 
-const primary: NavItem[] = [
-    { title: 'Dashboard', icon: LayoutDashboardIcon, href: '/dashboard' },
-    { title: 'Projects', icon: FolderKanbanIcon },
-    { title: 'Tasks', icon: ListTodoIcon },
-    { title: 'Team', icon: UsersIcon },
-    { title: 'Reports', icon: ChartColumnIcon },
-];
+/**
+ * The lucide icons modules.Nav may name. Add an icon here when a module uses a new one; an unknown name
+ * draws a box. Importing every icon instead would add hundreds of kilobytes to each page.
+ */
+const icons: Record<string, LucideIcon> = {
+    activity: ActivityIcon,
+    box: BoxIcon,
+    'key-round': KeyRoundIcon,
+    'layout-dashboard': LayoutDashboardIcon,
+    'shield-check': ShieldCheckIcon,
+    'sliders-horizontal': SlidersHorizontalIcon,
+    'user-round': UserRoundIcon,
+    'user-round-cog': UserRoundCogIcon,
+};
 
-const secondary: NavItem[] = [
-    { title: 'Users', icon: UserRoundCogIcon, href: '/setting/users', permission: 'user.view' },
-    { title: 'Roles', icon: ShieldCheckIcon, href: '/setting/roles', permission: 'role.view' },
-    { title: 'Permissions', icon: KeyRoundIcon, href: '/setting/permissions', permission: 'permission.view' },
-    { title: 'App settings', icon: SlidersHorizontalIcon, href: '/setting/settings', permission: 'setting.view' },
-    { title: 'Activity', icon: ActivityIcon, href: '/setting/activities', permission: 'activity.view' },
-    { title: 'Profile settings', icon: UserRoundIcon, href: '/settings/profile' },
-];
+const dashboard: NavItem = { title: 'Dashboard', href: '/dashboard', icon: 'layout-dashboard' };
+const profile: NavItem = { title: 'Profile settings', href: '/settings/profile', icon: 'user-round' };
 
+/**
+ * The sidebar lists the modules in modules.All that the user may view, which the server shares as
+ * the navigation prop, between the dashboard and the profile settings.
+ */
 export function AppSidebar() {
-    const { name, auth } = usePage().props;
+    const { name, auth, navigation } = usePage().props;
     const { url } = usePage();
     const user = auth.user;
     const [query, setQuery] = useState('');
@@ -81,11 +80,9 @@ export function AppSidebar() {
 
     useFocusShortcut('f', findRef);
 
-    const matches = (item: NavItem) =>
-        (item.permission === undefined || auth.permissions.includes(item.permission)) &&
-        item.title.toLowerCase().includes(query.trim().toLowerCase());
-    const primaryMatches = primary.filter(matches);
-    const secondaryMatches = secondary.filter(matches);
+    const matches = (item: NavItem) => item.title.toLowerCase().includes(query.trim().toLowerCase());
+    const primaryMatches = [dashboard, ...navigation.filter((link) => link.group === 'main')].filter(matches);
+    const secondaryMatches = [...navigation.filter((link) => link.group === 'admin'), profile].filter(matches);
 
     return (
         <Sidebar collapsible="icon">
@@ -97,7 +94,6 @@ export function AppSidebar() {
                                 {name.charAt(0)}
                             </div>
                             <span className="truncate font-semibold">{name}</span>
-                            <Badge variant="secondary">Hobby</Badge>
                         </SidebarMenuButton>
                     </SidebarMenuItem>
                 </SidebarMenu>
@@ -193,13 +189,12 @@ function NavItems({ items, url }: { items: NavItem[]; url: string }) {
                 <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
                         tooltip={item.title}
-                        isActive={item.href !== undefined && url.startsWith(item.href)}
-                        render={item.href ? <Link href={item.href} /> : undefined}
+                        isActive={url.startsWith(item.href)}
+                        render={<Link href={item.href} />}
                     >
-                        <item.icon />
+                        <NavIcon name={item.icon} />
                         <span>{item.title}</span>
                     </SidebarMenuButton>
-                    {!item.href && <SidebarMenuBadge>Soon</SidebarMenuBadge>}
                 </SidebarMenuItem>
             ))}
         </SidebarMenu>
@@ -207,6 +202,8 @@ function NavItems({ items, url }: { items: NavItem[]; url: string }) {
 }
 
 function NotificationsMenu() {
+    const { unread, recent } = usePage().props.notifications;
+
     return (
         <DropdownMenu>
             <DropdownMenuTrigger
@@ -214,21 +211,61 @@ function NotificationsMenu() {
                     <Button
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Notifications"
-                        className="shrink-0 rounded-full group-data-[collapsible=icon]:hidden"
+                        aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+                        className="relative shrink-0 rounded-full group-data-[collapsible=icon]:hidden"
                     />
                 }
             >
                 <BellIcon />
+                {unread > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-medium text-primary-foreground tabular-nums">
+                        {unread > 9 ? '9+' : unread}
+                    </span>
+                )}
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="end" className="w-64">
+            <DropdownMenuContent side="top" align="end" className="w-80">
                 <DropdownMenuGroup>
-                    <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+                    <DropdownMenuLabel className="flex items-center justify-between text-foreground">
+                        Notifications
+                        {unread > 0 && (
+                            <button
+                                type="button"
+                                className="text-xs font-normal text-muted-foreground hover:text-foreground"
+                                onClick={() => router.post('/notifications/read-all', {}, { preserveScroll: true })}
+                            >
+                                Mark all as read
+                            </button>
+                        )}
+                    </DropdownMenuLabel>
                 </DropdownMenuGroup>
-                <p className="px-2 pt-1 pb-3 text-sm text-muted-foreground">You're all caught up.</p>
+                {recent.length === 0 && (
+                    <p className="px-2 pt-1 pb-3 text-sm text-muted-foreground">You're all caught up.</p>
+                )}
+                {recent.map((notification) => (
+                    <DropdownMenuItem
+                        key={notification.id}
+                        className="flex flex-col items-start gap-0.5"
+                        onClick={() => router.patch(`/notifications/${notification.id}`)}
+                    >
+                        <span className={notification.read_at === null ? 'font-medium' : 'text-muted-foreground'}>
+                            {notification.title}
+                        </span>
+                        {notification.body && (
+                            <span className="line-clamp-2 text-xs text-muted-foreground">{notification.body}</span>
+                        )}
+                    </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem render={<Link href="/notifications" />}>See all notifications</DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
     );
+}
+
+function NavIcon({ name }: { name: string }) {
+    const Icon = icons[name] ?? BoxIcon;
+
+    return <Icon />;
 }
 
 function UserAvatar({ name, src }: { name: string; src: string }) {

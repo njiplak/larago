@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"net/url"
+	"strconv"
 	"testing"
 
 	"go.laravel.com/db"
@@ -28,7 +29,7 @@ func TestRoleChangesAreLoggedWithOldAndNewValues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	logged, err := model.Query[models.Activity]().WhereEq("event", "updated").WhereEq("subject_id", writer.ID).First(ctx)
+	logged, err := model.Query[models.Activity]().WhereEq("event", "updated").WhereEq("subject_id", subjectKey(writer.ID)).First(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +79,14 @@ func TestTheActivityPageListsNewestFirstForViewersOnly(t *testing.T) {
 	client.ActingAs(&viewer).Get("/setting/activities").
 		AssertOK().
 		AssertInertia("setting/activities/Index").
-		AssertProp("activities.items.0.subject_id", created[1].ID).
-		AssertProp("activities.items.1.subject_id", created[0].ID)
+		AssertProp("activities.items.0.subject_id", subjectKey(created[1].ID)).
+		AssertProp("activities.items.1.subject_id", subjectKey(created[0].ID))
 
 	client.ActingAs(&viewer).Get("/setting/activities?filter[event]=deleted").AssertOK().AssertPropMissing("activities.items.0")
 	client.ActingAs(&stranger).Get("/setting/activities").AssertForbidden()
+}
+
+// subjectKey is how the activity log stores a subject's ID: as text, so UUID and ULID keys fit too.
+func subjectKey(id int64) string {
+	return strconv.FormatInt(id, 10)
 }

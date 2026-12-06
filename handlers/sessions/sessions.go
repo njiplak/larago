@@ -2,13 +2,13 @@ package sessions
 
 import (
 	"go.laravel.com/auth"
-	"go.laravel.com/date"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 	"app/services"
 )
@@ -38,31 +38,36 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	svc := services.From(r)
+
 	user, err := auth.Validate[models.User](r, form.Email, form.Password)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if user == nil {
+		if err := svc.Activities.RecordFailedLogin(r, form.Email, r.IP()); err != nil {
+			return web.Fail(err)
+		}
+
 		return web.Invalid("email", "These credentials do not match our records.")
 	}
 
-	// The password was right, but the session doesn't start until the second factor is in...
-	if services.From(r).TwoFactor.Enabled(user) {
-		r.Session().Put("login.id", user.ID)
-		r.Session().Put("login.remember", form.Remember)
-		r.Session().Put("login.at", date.Now(r).Unix())
-
-		return web.RedirectRoute("two-factor.login")
-	}
-
-	if err := auth.Login(r, user, form.Remember); err != nil {
+	challenged, err := actions.LogIn(r, user, form.Remember)
+	if err != nil {
 		return web.Fail(err)
+	}
+	if challenged {
+		return web.RedirectRoute("two-factor.login")
 	}
 
 	return auth.RedirectIntendedRoute("dashboard")
 }
 
 func Destroy(r *web.Request) *web.Response {
+	if err := services.From(r).Activities.RecordAuth(r, "logout", models.CurrentUser(r), r.IP()); err != nil {
+		return web.Fail(err)
+	}
+
 	if err := auth.Logout(r); err != nil {
 		return web.Fail(err)
 	}

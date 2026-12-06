@@ -1,0 +1,12 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>You're invited to {{.AppName}}</h1>
+<p>{{.InvitedBy}} invited you to create an account. The link below works for seven days.</p>
+
+{{template "mail::button" (dict "Label" "Create your account" "URL" .URL)}}
+{{end}}
+
+{{define "subcopy"}}
+<p>If the button doesn't work, paste this link into your browser: {{.URL}}</p>
+{{end}}

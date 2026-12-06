@@ -1,6 +1,7 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { z } from 'zod';
 
+import { SocialButtons } from '@/components/social-buttons';
 import { FieldDescription, FieldGroup } from '@/components/ui/field';
 import { submit, useAppForm } from '@/hooks/use-app-form';
 import AuthLayout from '@/layouts/AuthLayout';
@@ -17,11 +18,18 @@ const schema = z
         path: ['password_confirmation'],
     });
 
-export default function Register() {
+interface Props {
+    /** The address an invitation link was signed for, while sign-up is invite-only. */
+    invitedEmail: string;
+}
+
+export default function Register({ invitedEmail }: Props) {
+    // An invitation's signature covers the whole URL, so the form posts back to it, query string included...
+    const { url } = usePage();
     const form = useAppForm({
-        defaultValues: { name: '', email: '', password: '', password_confirmation: '' },
+        defaultValues: { name: '', email: invitedEmail, password: '', password_confirmation: '' },
         validators: { onSubmit: schema },
-        onSubmit: ({ formApi }) => submit(formApi, 'post', '/register'),
+        onSubmit: ({ formApi }) => submit(formApi, 'post', invitedEmail ? url : '/register'),
     });
 
     return (
@@ -29,6 +37,7 @@ export default function Register() {
             <form.AppForm>
                 <form.Form>
                     <FieldGroup>
+                        {invitedEmail === '' && <SocialButtons />}
                         <form.AppField name="name">
                             {(field) => <field.TextField label="Name" autoComplete="name" autoFocus />}
                         </form.AppField>
@@ -39,6 +48,7 @@ export default function Register() {
                                     type="email"
                                     autoComplete="email"
                                     placeholder="email@example.com"
+                                    readOnly={invitedEmail !== ''}
                                 />
                             )}
                         </form.AppField>

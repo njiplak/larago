@@ -36,6 +36,28 @@ export function TextField({ label, corner, ...props }: TextFieldProps) {
     );
 }
 
+/** A number input whose value stays a number, or null while it's empty, so it posts as a JSON number. */
+export function NumberField({ label }: { label: string }) {
+    const field = useFieldContext<number | null>();
+    const invalid = field.state.meta.isTouched && !field.state.meta.isValid;
+
+    return (
+        <Field data-invalid={invalid}>
+            <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+            <Input
+                id={field.name}
+                name={field.name}
+                type="number"
+                value={field.state.value ?? ''}
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value === '' ? null : Number(event.target.value))}
+                aria-invalid={invalid}
+            />
+            {invalid && <FieldError errors={messages(field.state.meta.errors)} />}
+        </Field>
+    );
+}
+
 export function CheckboxField({ label }: { label: string }) {
     const field = useFieldContext<boolean>();
 

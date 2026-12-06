@@ -1,0 +1,15 @@
+package factories
+
+import (
+	"go.laravel.com/factory"
+
+	"app/models"
+)
+
+var <% .Type %> = factory.New(func(fake *factory.Faker) models.<% .Type %> {
+	return models.<% .Type %>{
+<%- range .Fields %><% if not .Nullable %>
+		<% .Name %>: <% .FakeValue %>,
+<%- end %><% end %>
+	}
+})

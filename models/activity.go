@@ -10,7 +10,7 @@ type Activity struct {
 	ID          int64                   `json:"id"`
 	Description string                  `json:"description"`
 	SubjectType *string                 `json:"subject_type"`
-	SubjectID   *int64                  `json:"subject_id"`
+	SubjectID   *string                 `json:"subject_id"`
 	Event       *string                 `json:"event"`
 	CauserType  *string                 `json:"causer_type"`
 	CauserID    *int64                  `json:"causer_id"`

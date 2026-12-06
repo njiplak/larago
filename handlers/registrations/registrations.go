@@ -1,16 +1,20 @@
 package registrations
 
 import (
+	"strings"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
+	"go.laravel.com/notification"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/notifications"
 	"app/services"
 )
 
@@ -31,7 +35,7 @@ func (f *Register) Rules() validation.Rules {
 func Create(r *web.Request) *web.Response {
 	head.Merge(r, head.Head{Title: "Register"})
 
-	return inertia.Render("auth/Register")
+	return inertia.Render("auth/Register", inertia.Props{"invitedEmail": invitedEmail(r)})
 }
 
 func Store(r *web.Request) *web.Response {
@@ -39,14 +43,27 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if invited := invitedEmail(r); invited != "" && form.Email != invited {
+		return web.Invalid("email", "Use the email address your invitation was sent to.")
+	}
 
 	hashed, err := hash.Make(r, form.Password)
 	if err != nil {
 		return web.Fail(err)
 	}
 
+	svc := services.From(r)
+
 	user := models.User{Name: form.Name, Email: form.Email, Password: hashed}
-	if err := services.From(r).Users.Create(r, &user); err != nil {
+	if err := svc.Users.Register(r, &user, svc.Registration.DefaultRole); err != nil {
+		return web.Fail(err)
+	}
+
+	admins, err := svc.Users.SuperAdmins(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := notification.QueueAll(r, notifications.UserRegistered{User: user}, admins); err != nil {
 		return web.Fail(err)
 	}
 
@@ -59,4 +76,14 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("dashboard")
+}
+
+// invitedEmail is the address an invitation link was signed for, or "" outside invite-only sign-up. The
+// SignUp middleware has already checked the link's signature, which covers its email parameter.
+func invitedEmail(r *web.Request) string {
+	if services.From(r).Registration.Mode != services.RegistrationInvite {
+		return ""
+	}
+
+	return strings.ToLower(r.URL.Query().Get("email"))
 }

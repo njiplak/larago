@@ -43,9 +43,9 @@ func TestStoringASettingLogsItAndKeepsAnEmptyValueUnset(t *testing.T) {
 	client := tests.New(t)
 	manager := settingsManager(t, client)
 
-	client.ActingAs(&manager).Post("/setting/settings", url.Values{"key": {"support_email"}, "value": {"help@example.com"}}).
+	client.ActingAs(&manager).Post("/setting/settings", url.Values{"key": {"support_email"}, "type": {"text"}, "value": {"help@example.com"}}).
 		AssertRedirect("/setting/settings")
-	client.ActingAs(&manager).Post("/setting/settings", url.Values{"key": {"banner"}, "value": {""}}).
+	client.ActingAs(&manager).Post("/setting/settings", url.Values{"key": {"banner"}, "type": {"text"}, "value": {""}}).
 		AssertRedirect("/setting/settings")
 
 	client.AssertDatabaseHas("settings", db.Values{"key": "support_email", "value": "help@example.com"})
@@ -62,7 +62,7 @@ func TestAKeyHeldByADeletedSettingAsksForARestore(t *testing.T) {
 	}
 
 	client.ActingAs(&manager).From("/setting/settings/create").
-		Post("/setting/settings", url.Values{"key": {"old_key"}, "value": {"y"}}).
+		Post("/setting/settings", url.Values{"key": {"old_key"}, "type": {"text"}, "value": {"y"}}).
 		AssertRedirectBackWithErrors("key").
 		AssertProp("errors.key", "That key belongs to a deleted setting. Restore it, or use a different key.")
 }
@@ -75,7 +75,7 @@ func TestUpdatingDeletingAndRestoringASetting(t *testing.T) {
 
 	client.ActingAs(&manager).Get(path+"/edit").AssertOK().AssertInertia("setting/settings/Form").AssertProp("setting.key", "app_name")
 
-	client.ActingAs(&manager).Put(path, url.Values{"key": {"app_name"}, "value": {"Larago Pro"}}).AssertRedirect("/setting/settings")
+	client.ActingAs(&manager).Put(path, url.Values{"key": {"app_name"}, "type": {"text"}, "value": {"Larago Pro"}}).AssertRedirect("/setting/settings")
 	client.AssertDatabaseHas("settings", db.Values{"id": setting.ID, "value": "Larago Pro"})
 
 	client.ActingAs(&manager).Delete(path).AssertRedirect("/setting/settings")
@@ -83,7 +83,7 @@ func TestUpdatingDeletingAndRestoringASetting(t *testing.T) {
 
 	client.ActingAs(&manager).Post(path+"/restore", nil).AssertRedirect("/setting/settings")
 	client.AssertDatabaseHas("settings", db.Values{"id": setting.ID, "deleted_at": nil})
-	client.AssertDatabaseHas("activity_log", db.Values{"event": "restored", "subject_type": "setting", "subject_id": setting.ID})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "restored", "subject_type": "setting", "subject_id": subjectKey(setting.ID)})
 }
 
 func TestBulkDeletingSettings(t *testing.T) {
@@ -165,6 +165,55 @@ func TestTheSettingsSeederIsRepeatableAndRestoresDeletedDefaults(t *testing.T) {
 	client.Seed("settings")
 	client.AssertDatabaseCount("settings", 2)
 	client.AssertDatabaseHas("settings", db.Values{"key": "app_version", "deleted_at": nil})
+}
+
+func TestSettingValuesMustMatchTheirType(t *testing.T) {
+	client := tests.New(t)
+	manager := settingsManager(t, client)
+
+	for settingType, value := range map[string]string{"boolean": "yes", "number": "twelve", "json": "{broken"} {
+		client.ActingAs(&manager).From("/setting/settings/create").
+			Post("/setting/settings", url.Values{"key": {"bad_" + settingType}, "type": {settingType}, "value": {value}}).
+			AssertRedirectBackWithErrors("value")
+	}
+	client.ActingAs(&manager).From("/setting/settings/create").
+		Post("/setting/settings", url.Values{"key": {"odd"}, "type": {"color"}, "value": {"red"}}).
+		AssertRedirectBackWithErrors("type")
+
+	client.ActingAs(&manager).
+		Post("/setting/settings", url.Values{"key": {"maintenance"}, "type": {"boolean"}, "value": {"true"}, "public": {"1"}}).
+		AssertRedirect("/setting/settings")
+	client.AssertDatabaseHas("settings", db.Values{"key": "maintenance", "type": "boolean", "value": "true", "public": true})
+}
+
+func TestPublicSettingsReachEveryPageDecodedAndAppNameRenamesTheApp(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	settings := services.From(ctx).Settings
+	for _, setting := range []models.Setting{
+		{Key: "app_name", Value: new("Acme"), Type: models.SettingText, Public: true},
+		{Key: "maintenance", Value: new("true"), Type: models.SettingBoolean, Public: true},
+		{Key: "limits", Value: new(`{"seats": 5}`), Type: models.SettingJSON, Public: true},
+		{Key: "api_secret", Value: new("hunter2"), Type: models.SettingText},
+	} {
+		if err := settings.Create(ctx, &setting); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	viewer := settingsManager(t, client)
+	client.ActingAs(&viewer).Get("/setting/settings").AssertTitle("App settings · Acme")
+	client.Get("/login").
+		AssertTitle("Log in · Acme").
+		AssertProp("name", "Acme").
+		AssertProp("settings", map[string]any{"app_name": "Acme", "maintenance": true, "limits": map[string]any{"seats": 5}})
+
+	if on, err := settings.Bool(ctx, "maintenance", false); err != nil || !on {
+		t.Fatalf("Bool(maintenance) = %v, %v; want true", on, err)
+	}
+	if on, err := settings.Bool(ctx, "api_secret", false); err != nil || on {
+		t.Fatalf("Bool(api_secret) = %v, %v; want the fallback, false", on, err)
+	}
 }
 
 func settingsManager(t *testing.T, client *laraveltest.Client) models.User {

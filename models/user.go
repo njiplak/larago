@@ -6,7 +6,9 @@ import (
 
 	medialibrary "github.com/spatie/laravel-medialibrary-go"
 	"go.laravel.com/auth"
+	"go.laravel.com/auth/social"
 	"go.laravel.com/crypt"
+	"go.laravel.com/feature"
 	"go.laravel.com/mail"
 )
 
@@ -20,6 +22,9 @@ type User struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 	DeletedAt       *time.Time `json:"deleted_at"`
+
+	Provider   *social.Provider `json:"provider"`
+	ProviderID *string          `json:"-"`
 
 	TwoFactorSecret        *crypt.Encrypted[string]   `json:"-"`
 	TwoFactorRecoveryCodes *crypt.Encrypted[[]string] `json:"-"`
@@ -45,6 +50,15 @@ var UserMedia = medialibrary.StaticProfile{
 
 func (u User) MailAddress() mail.Address {
 	return mail.Address{Name: u.Name, Email: u.Email}
+}
+
+func (u User) InboxUserID() int64 {
+	return u.ID
+}
+
+// FeatureScope is the key the user's feature flag values are stored under.
+func (u *User) FeatureScope() string {
+	return feature.KeyOf("User", u.ID)
 }
 
 func CurrentUser(ctx context.Context) *User {

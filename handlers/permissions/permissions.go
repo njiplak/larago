@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/modules"
 	"app/repositories"
 	"app/services"
 )
@@ -50,7 +51,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("setting/permissions/Index", inertia.Props{
 		"permissions": permissions,
 		"query":       query,
-		"guarded":     models.GuardedPermissions(),
+		"guarded":     modules.AllPermissions(),
 	})
 }
 

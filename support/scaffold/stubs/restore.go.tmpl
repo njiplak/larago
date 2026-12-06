@@ -1,0 +1,18 @@
+package <% .RestorePackage %>
+
+import (
+	"go.laravel.com/inertia"
+	"go.laravel.com/web"
+
+	"app/services"
+)
+
+func Store(r *web.Request) *web.Response {
+	if err := services.From(r).<% .Plural %>.Restore(r, r.PathValue("<% .Snake %>")); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "status", "<% .NounTitle %> restored.")
+
+	return web.RedirectRoute("<% .Path %>.index")
+}

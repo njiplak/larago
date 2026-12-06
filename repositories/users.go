@@ -1,22 +1,33 @@
 package repositories
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"slices"
+	"strings"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/auth/social"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/hash"
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/modules"
 )
 
 type UserRepository interface {
-	Repository[models.User]
+	Repository[models.User, int64]
 	FindByEmail(ctx context.Context, email string) (models.User, error)
 	HasTrashedEmail(ctx context.Context, email string) (bool, error)
 	CreateWithRoles(ctx context.Context, user *models.User, roleIDs []int64) error
+	Register(ctx context.Context, user *models.User, roleName string) error
+	SuperAdmins(ctx context.Context) ([]models.User, error)
+	DeleteAccount(ctx context.Context, user *models.User) error
+	FromProvider(ctx context.Context, profile *social.Profile, signUp SocialSignUp) (user *models.User, created bool, err error)
 	UpdateWithRoles(ctx context.Context, user *models.User, values db.Values, roleIDs []int64) error
 	AssignRole(ctx context.Context, user *models.User, role models.Role) error
 	SyncRoles(ctx context.Context, user *models.User, roleIDs []int64) error
@@ -36,11 +47,11 @@ func (a Access) Can(permission string) bool {
 }
 
 type users struct {
-	CRUD[models.User]
+	CRUD[models.User, int64]
 }
 
 func NewUsers() UserRepository {
-	return users{CRUD[models.User]{
+	return users{CRUD[models.User, int64]{
 		With:        []string{"roles"},
 		Sorts:       []string{"id", "name", "email", "created_at", "updated_at"},
 		SoftDeletes: true,
@@ -54,7 +65,7 @@ func NewUsers() UserRepository {
 }
 
 func (u users) FindByEmail(ctx context.Context, email string) (models.User, error) {
-	return u.Query().WhereEq("email", email).First(ctx)
+	return u.Query(ctx).WhereEq("email", email).First(ctx)
 }
 
 // HasTrashedEmail reports whether a soft-deleted user still reserves email, so two records never claim
@@ -84,6 +95,27 @@ func (u users) CreateWithRoles(ctx context.Context, user *models.User, roleIDs [
 
 		return record(ctx, "created", user, map[string]any{"attributes": attributes})
 	})
+}
+
+// Register creates a user who signed themselves up, with the role named roleName when one exists. It never
+// hands out super-admin, so a mistaken AUTH_DEFAULT_ROLE can't make every new sign-up an administrator.
+func (u users) Register(ctx context.Context, user *models.User, roleName string) error {
+	roleIDs := []int64{}
+	if roleName != "" && roleName != models.SuperAdmin {
+		var err error
+		if roleIDs, err = model.Query[models.Role]().WhereEq("name", roleName).Pluck[int64](ctx, "id"); err != nil {
+			return err
+		}
+	}
+
+	return u.CreateWithRoles(ctx, user, roleIDs)
+}
+
+// SuperAdmins are the active users holding the super-admin role, who hear about new sign-ups.
+func (u users) SuperAdmins(ctx context.Context) ([]models.User, error) {
+	return u.Query(ctx).WhereHas("roles", func(q *model.Builder[models.Role]) *model.Builder[models.Role] {
+		return q.WhereEq("name", models.SuperAdmin)
+	}).Get(ctx)
 }
 
 func (u users) UpdateWithRoles(ctx context.Context, user *models.User, values db.Values, roleIDs []int64) error {
@@ -157,10 +189,14 @@ func (u users) Access(ctx context.Context, user *models.User) (Access, error) {
 		return Access{}, err
 	}
 
+	// A super-admin's list also names every module's permissions, so a module added since the rbac seeder
+	// last ran shows its buttons to them as soon as its routes let them in...
 	if slices.ContainsFunc(roles, func(role models.Role) bool { return role.Name == models.SuperAdmin }) {
-		all, err := model.Query[models.Permission]().OrderBy("name").Pluck[string](ctx, "name")
+		stored, err := model.Query[models.Permission]().Pluck[string](ctx, "name")
+		all := append(stored, modules.AllPermissions()...)
+		slices.Sort(all)
 
-		return Access{SuperAdmin: true, Permissions: all}, err
+		return Access{SuperAdmin: true, Permissions: slices.Compact(all)}, err
 	}
 
 	direct, err := model.Related[models.Permission](user, "permissions").Pluck[string](ctx, "name")
@@ -198,6 +234,20 @@ func (u users) Delete(ctx context.Context, id any) error {
 		}
 
 		return u.CRUD.Delete(ctx, id)
+	})
+}
+
+// DeleteAccount is a user deleting themselves. Unlike Delete, which keeps admins from deleting their own
+// account from the users screen, it only refuses when the user is the last super-admin. The account is
+// soft-deleted like any other, so an admin can still restore it.
+func (u users) DeleteAccount(ctx context.Context, user *models.User) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		refusal := fmt.Sprintf("You're the last %s. Give the role to another user before deleting your account.", models.SuperAdmin)
+		if err := guardSuperAdmins(ctx, []int64{user.ID}, refusal); err != nil {
+			return err
+		}
+
+		return u.CRUD.Delete(ctx, user.ID)
 	})
 }
 
@@ -276,6 +326,87 @@ func withRole(q *model.Builder[models.User], value string) *model.Builder[models
 	return q.WhereHas("roles", func(q *model.Builder[models.Role]) *model.Builder[models.Role] {
 		return q.WhereEq("name", value)
 	})
+}
+
+// SocialSignUp is whether someone new may create an account by logging in with a provider, and with which role.
+type SocialSignUp struct {
+	Allowed     bool
+	DefaultRole string
+}
+
+// FromProvider finds or creates the user a provider vouches for. It looks the user up by their account at the
+// provider first, then links an existing account by email, but only by an address the provider verified:
+// an unverified one could belong to anyone. Linking an account whose email the app never verified replaces
+// its password with an unusable one, so whoever set that password can't keep using it, and every session it
+// made ends. A refusal is a UserMessageError for the login page.
+func (u users) FromProvider(ctx context.Context, profile *social.Profile, signUp SocialSignUp) (*models.User, bool, error) {
+	linked, err := u.Query(ctx).WhereEq("provider", profile.Provider).WhereEq("provider_id", profile.ID).First(ctx)
+	if err == nil {
+		return &linked, false, nil
+	}
+	if !db.IsNotFound(err) {
+		return nil, false, err
+	}
+
+	email := strings.ToLower(profile.VerifiedEmail())
+	if email == "" {
+		return nil, false, UserMessageError{Message: "We couldn't confirm your email address with that provider."}
+	}
+
+	user, err := u.FindByEmail(ctx, email)
+	if err == nil {
+		return &user, false, u.link(ctx, &user, profile)
+	}
+	if !db.IsNotFound(err) {
+		return nil, false, err
+	}
+
+	trashed, err := u.HasTrashedEmail(ctx, email)
+	if err != nil {
+		return nil, false, err
+	}
+	if trashed {
+		return nil, false, UserMessageError{Message: "That account was deleted. Ask an administrator to restore it."}
+	}
+	if !signUp.Allowed {
+		return nil, false, UserMessageError{Message: "There's no account for that email, and sign-up is closed."}
+	}
+
+	password, err := unusablePassword(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+
+	user = models.User{
+		Name:            cmp.Or(profile.Name, email),
+		Email:           email,
+		Password:        password,
+		EmailVerifiedAt: new(date.Now(ctx)),
+		Provider:        &profile.Provider,
+		ProviderID:      &profile.ID,
+	}
+
+	return &user, true, u.Register(ctx, &user, signUp.DefaultRole)
+}
+
+func (u users) link(ctx context.Context, user *models.User, profile *social.Profile) error {
+	values := db.Values{"provider": profile.Provider, "provider_id": profile.ID}
+	if user.EmailVerifiedAt == nil {
+		password, err := unusablePassword(ctx)
+		if err != nil {
+			return err
+		}
+
+		values["password"] = password
+		values["email_verified_at"] = date.Now(ctx)
+	}
+
+	return u.Update(ctx, user, values)
+}
+
+// unusablePassword hashes a random secret nobody knows, for accounts that sign in through a provider.
+func unusablePassword(ctx context.Context) (string, error) {
+	return hash.Make(ctx, rand.Text())
 }
 
 // AuthUsers keeps soft-deleted users out of logins, sessions, password resets, and email verification.

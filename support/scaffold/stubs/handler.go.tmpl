@@ -1,0 +1,113 @@
+package <% .Package %>
+
+import (
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+<%- if .HasRules %>
+	"go.laravel.com/validation/rule"
+<%- end %>
+	"go.laravel.com/web"
+
+	"app/models"
+	"app/repositories"
+	"app/services"
+)
+
+type <% .Type %>Form struct {
+<%- range .Fields %>
+	<% .Name %> <% .GoType %> `json:"<% .Column %>"`
+<%- end %>
+}
+
+func (f *<% .Type %>Form) Rules() validation.Rules {
+	return validation.For(f,
+<%- range $field := .Fields %><% with $field.Rules %>
+		rule.Field(&f.<% $field.Name %>, <% . %>),
+<%- end %><% end %>
+	)
+}
+
+func Index(r *web.Request) *web.Response {
+	query, err := r.Query[repositories.ListQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	<% .PluralVar %>, err := services.From(r).<% .Plural %>.List(r, query)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("<% .Path %>/Index", inertia.Props{"<% .PluralVar %>": <% .PluralVar %>, "query": query})
+}
+
+func Create(r *web.Request) *web.Response {
+	return inertia.Render("<% .Path %>/Form")
+}
+
+func Store(r *web.Request) *web.Response {
+	form, err := r.Validate[<% .Type %>Form]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	<% .Var %> := models.<% .Type %>{
+<%- range .Fields %>
+		<% .Name %>: form.<% .Name %>,
+<%- end %>
+	}
+	if err := services.From(r).<% .Plural %>.Create(r, &<% .Var %>); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "status", "<% .NounTitle %> created.")
+
+	return web.RedirectRoute("<% .Path %>.index")
+}
+
+func Edit(r *web.Request) *web.Response {
+	<% .Var %>, err := services.From(r).<% .Plural %>.Find(r, r.PathValue("<% .Snake %>"))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("<% .Path %>/Form", inertia.Props{"<% .Var %>": <% .Var %>})
+}
+
+func Update(r *web.Request) *web.Response {
+	<% .PluralVar %> := services.From(r).<% .Plural %>
+
+	<% .Var %>, err := <% .PluralVar %>.Find(r, r.PathValue("<% .Snake %>"))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	form, err := r.Validate[<% .Type %>Form]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	values := db.Values{
+<%- range .Fields %>
+		"<% .Column %>": form.<% .Name %>,
+<%- end %>
+	}
+	if err := <% .PluralVar %>.Update(r, &<% .Var %>, values); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "status", "<% .NounTitle %> updated.")
+
+	return web.RedirectRoute("<% .Path %>.index")
+}
+
+func Destroy(r *web.Request) *web.Response {
+	if err := services.From(r).<% .Plural %>.Delete(r, r.PathValue("<% .Snake %>")); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "status", "<% .NounTitle %> deleted.")
+
+	return web.RedirectRoute("<% .Path %>.index")
+}

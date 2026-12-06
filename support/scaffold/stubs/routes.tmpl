@@ -1,0 +1,14 @@
+	app.Where("<% .Snake %>", routing.Number).Group(func(route *routing.Router) {
+		resource(route, "<% .Path %>", modules.<% .Plural %>, routing.Resource{
+			Index: <% .Package %>.Index, Create: <% .Package %>.Create, Store: <% .Package %>.Store,
+			Edit: <% .Package %>.Edit, Update: <% .Package %>.Update, Destroy: <% .Package %>.Destroy,
+		})
+<%- if .SoftDeletes %>
+		route.Post("/<% .Path %>/{<% .Snake %>}/restore", <% .RestorePackage %>.Store).Name("<% .Path %>.restore").
+			Middleware(can(modules.<% .Plural %>, modules.Delete))
+<%- end %>
+		route.Post("/<% .Path %>/bulk-delete", <% .BulkPackage %>.Store).Name("<% .Path %>.bulk-delete").
+			Middleware(can(modules.<% .Plural %>, modules.Delete))
+		route.Get("/<% .Path %>/export", <% .ExportPackage %>.Show).Name("<% .Path %>.export").
+			Middleware(can(modules.<% .Plural %>, modules.View))
+	})

@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
 
 	"app/database/factories"
 	"app/models"
@@ -185,4 +187,42 @@ func roleNames(rows []repositories.Row[models.Role]) []string {
 	}
 
 	return names
+}
+
+func TestScopeKeepsRowsOutsideItFromEveryRead(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	public := repositories.CRUD[models.Setting, int64]{
+		Sorts: []string{"id"},
+		Scope: func(ctx context.Context, q *model.Builder[models.Setting]) *model.Builder[models.Setting] {
+			return q.WhereLike("key", "public.%", false)
+		},
+	}
+
+	shown, hidden := models.Setting{Key: "public.name"}, models.Setting{Key: "secret.token"}
+	for _, setting := range []*models.Setting{&shown, &hidden} {
+		if err := public.Create(ctx, setting); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page, err := public.List(ctx, repositories.ListQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Item.Key != "public.name" {
+		t.Fatalf("listed %v, want only public.name", page.Items)
+	}
+	if count, err := public.Count(ctx); err != nil || count != 1 {
+		t.Fatalf("counted %d (%v), want 1", count, err)
+	}
+	if _, err := public.Find(ctx, hidden.ID); !db.IsNotFound(err) {
+		t.Fatalf("finding the hidden setting returned %v, want not found", err)
+	}
+
+	deleted, err := public.DeleteMany(ctx, []int64{shown.ID, hidden.ID})
+	if err != nil || deleted != 1 {
+		t.Fatalf("deleted %d (%v), want 1", deleted, err)
+	}
+	client.AssertModelExists(&hidden)
 }

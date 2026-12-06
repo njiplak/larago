@@ -12,6 +12,7 @@ import (
 
 	"app/database/factories"
 	"app/models"
+	"app/modules"
 	"app/repositories"
 	"app/services"
 	"app/tests"
@@ -108,7 +109,7 @@ func TestTheRbacSeederGivesSuperAdminEveryPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := models.GuardedPermissions()
+	want := modules.AllPermissions()
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Fatalf("super-admin holds %v, want %v", names, want)
@@ -204,5 +205,40 @@ func assertRefusal(t *testing.T, err error, message string) {
 	var refusal repositories.UserMessageError
 	if !errors.As(err, &refusal) || refusal.Message != message {
 		t.Fatalf("got %v, want the refusal %q", err, message)
+	}
+}
+
+func TestTheSidebarLinksOnlyModulesTheUserMayView(t *testing.T) {
+	client := tests.New(t)
+	auditor := client.Create(factories.User)
+	assignRole(t, client, &auditor, "auditor", "activity.view")
+	admin := client.Create(factories.User)
+	assignRole(t, client, &admin, models.SuperAdmin)
+
+	client.Get("/").AssertProp("navigation", []modules.Nav{})
+	client.ActingAs(&auditor).Get("/dashboard").AssertProp("navigation", []modules.Nav{modules.Activities.Nav})
+
+	every := []modules.Nav{}
+	for _, module := range modules.All {
+		if module.Nav.Title != "" {
+			every = append(every, module.Nav)
+		}
+	}
+	client.ActingAs(&admin).Get("/dashboard").AssertProp("navigation", every)
+}
+
+func TestSuperAdminsListEveryModulePermissionBeforeTheSeederRuns(t *testing.T) {
+	client := tests.New(t)
+	admin := client.Create(factories.User)
+	assignRole(t, client, &admin, models.SuperAdmin)
+
+	access, err := services.From(client.Context()).Users.Access(client.Context(), &admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range modules.AllPermissions() {
+		if !slices.Contains(access.Permissions, name) {
+			t.Errorf("the super-admin's permissions %v lack %s", access.Permissions, name)
+		}
 	}
 }

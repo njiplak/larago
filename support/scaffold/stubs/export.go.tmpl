@@ -1,0 +1,36 @@
+package <% .ExportPackage %>
+
+import (
+	"go.laravel.com/web"
+
+	"app/models"
+	"app/repositories"
+	"app/services"
+	"app/support/csvexport"
+)
+
+var columns = []csvexport.Column[models.<% .Type %>]{
+	{Header: "ID", Value: func(m models.<% .Type %>) string { return csvexport.Int(m.ID) }},
+<%- range .Fields %>
+	{Header: "<% .Label %>", Value: func(m models.<% $.Type %>) string { return <% .CSVValue "m" %> }},
+<%- end %>
+	{Header: "Created at", Value: func(m models.<% .Type %>) string { return csvexport.Time(m.CreatedAt) }},
+<%- if .SoftDeletes %>
+	{Header: "Deleted at", Value: func(m models.<% .Type %>) string { return csvexport.OptionalTime(m.DeletedAt) }},
+<%- end %>
+}
+
+// Show downloads the <% .PluralNoun %> the list's filters and sort select, as a CSV.
+func Show(r *web.Request) *web.Response {
+	query, err := r.Query[repositories.ListQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	rows, err := services.From(r).<% .Plural %>.Rows(r, query)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return csvexport.Download("<% .Table %>.csv", columns, rows)
+}

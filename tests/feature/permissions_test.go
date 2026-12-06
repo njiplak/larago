@@ -11,6 +11,7 @@ import (
 
 	"app/database/factories"
 	"app/models"
+	"app/modules"
 	"app/tests"
 )
 
@@ -65,7 +66,7 @@ func TestThePermissionsIndexMarksRouteGuards(t *testing.T) {
 	client.ActingAs(&manager).Get("/setting/permissions").
 		AssertOK().
 		AssertInertia("setting/permissions/Index").
-		AssertProp("guarded", models.GuardedPermissions())
+		AssertProp("guarded", modules.AllPermissions())
 }
 
 func permissionManager(t *testing.T, client *laraveltest.Client) models.User {

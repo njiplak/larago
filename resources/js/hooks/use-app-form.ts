@@ -2,13 +2,13 @@ import type { Method, VisitOptions } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { type AnyFormApi, createFormHook } from '@tanstack/react-form';
 
-import { CheckboxField, Form, SubmitButton, TextField } from '@/components/form-fields';
+import { CheckboxField, Form, NumberField, SubmitButton, TextField } from '@/components/form-fields';
 import { fieldContext, formContext } from '@/hooks/form-context';
 
 export const { useAppForm } = createFormHook({
     fieldContext,
     formContext,
-    fieldComponents: { TextField, CheckboxField },
+    fieldComponents: { TextField, NumberField, CheckboxField },
     formComponents: { Form, SubmitButton },
 });
 

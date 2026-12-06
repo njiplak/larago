@@ -2,6 +2,8 @@ package settings
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -16,8 +18,10 @@ import (
 )
 
 type SettingForm struct {
-	Key   string  `json:"key"`
-	Value *string `json:"value"`
+	Key    string  `json:"key"`
+	Value  *string `json:"value"`
+	Type   string  `json:"type"`
+	Public bool    `json:"public"`
 
 	setting *models.Setting
 }
@@ -30,7 +34,24 @@ func (f *SettingForm) Rules() validation.Rules {
 
 	return validation.For(f,
 		rule.Field(&f.Key, rule.Bail, rule.Required, rule.Max(255), rule.Func(notHeldByADeletedSetting), unique),
+		rule.Field(&f.Type, rule.Required, rule.In(models.SettingTypes...)),
+		rule.Field(&f.Value, rule.Func(f.valueOfItsType)),
 	)
+}
+
+func (f *SettingForm) valueOfItsType(_ context.Context, field validation.Field) error {
+	if !slices.Contains(models.SettingTypes, f.Type) {
+		return nil
+	}
+	if _, err := models.DecodeSetting(f.Type, field.String()); err != nil {
+		return field.Fail(fmt.Sprintf("The value must be a %s.", map[string]string{
+			models.SettingBoolean: "true or false",
+			models.SettingNumber:  "number",
+			models.SettingJSON:    "valid JSON",
+		}[f.Type]))
+	}
+
+	return nil
 }
 
 func Index(r *web.Request) *web.Response {
@@ -48,7 +69,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Create(r *web.Request) *web.Response {
-	return inertia.Render("setting/settings/Form")
+	return inertia.Render("setting/settings/Form", inertia.Props{"types": models.SettingTypes})
 }
 
 func Store(r *web.Request) *web.Response {
@@ -57,7 +78,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	setting := models.Setting{Key: form.Key, Value: form.Value}
+	setting := models.Setting{Key: form.Key, Value: form.Value, Type: form.Type, Public: form.Public}
 	if err := services.From(r).Settings.Create(r, &setting); err != nil {
 		return web.Fail(err)
 	}
@@ -73,7 +94,7 @@ func Edit(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("setting/settings/Form", inertia.Props{"setting": setting})
+	return inertia.Render("setting/settings/Form", inertia.Props{"setting": setting, "types": models.SettingTypes})
 }
 
 func Update(r *web.Request) *web.Response {
@@ -89,7 +110,8 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := settings.Update(r, &setting, db.Values{"key": form.Key, "value": form.Value}); err != nil {
+	values := db.Values{"key": form.Key, "value": form.Value, "type": form.Type, "public": form.Public}
+	if err := settings.Update(r, &setting, values); err != nil {
 		return web.Fail(err)
 	}
 

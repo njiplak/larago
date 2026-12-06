@@ -1,5 +1,4 @@
 import { Link } from '@inertiajs/react';
-import { FolderKanbanIcon, ListTodoIcon, PlusIcon, UserPlusIcon } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 
 import { AppSidebar } from '@/components/app-sidebar';
@@ -11,14 +10,6 @@ import {
     BreadcrumbPage,
     BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
-import { Button } from '@/components/ui/button';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuShortcut,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 
 export interface BreadcrumbEntry {
@@ -67,40 +58,10 @@ export default function AppLayout({ title, breadcrumbs = [], children }: Props) 
                         </Breadcrumb>
                     </div>
                     <h1 className="truncate text-sm font-medium">{title}</h1>
-                    <div className="flex justify-end">
-                        <CreateMenu />
-                    </div>
+                    <div />
                 </header>
                 <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">{children}</div>
             </SidebarInset>
         </SidebarProvider>
-    );
-}
-
-function CreateMenu() {
-    return (
-        <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" />}>
-                <PlusIcon />
-                <span className="hidden sm:inline">Create New</span>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem disabled>
-                    <FolderKanbanIcon />
-                    Project
-                    <DropdownMenuShortcut>Soon</DropdownMenuShortcut>
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled>
-                    <ListTodoIcon />
-                    Task
-                    <DropdownMenuShortcut>Soon</DropdownMenuShortcut>
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled>
-                    <UserPlusIcon />
-                    Teammate
-                    <DropdownMenuShortcut>Soon</DropdownMenuShortcut>
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
     );
 }

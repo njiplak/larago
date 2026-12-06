@@ -5,11 +5,14 @@ import (
 	"go.laravel.com/hash"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
+	"go.laravel.com/notification"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/notifications"
+	"app/services"
 )
 
 type NewPassword struct {
@@ -41,7 +44,16 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := auth.ResetPassword[models.User](r, form.Email, form.Token, form.Password); err != nil {
+	user, err := auth.ResetPassword[models.User](r, form.Email, form.Token, form.Password)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if err := services.From(r).Activities.RecordAuth(r, "password-reset", user, r.IP()); err != nil {
+		return web.Fail(err)
+	}
+
+	if err := notification.Queue(r, notifications.PasswordChanged{}, user); err != nil {
 		return web.Fail(err)
 	}
 

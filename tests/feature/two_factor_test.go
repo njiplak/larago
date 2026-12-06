@@ -52,6 +52,9 @@ func TestEnrolledUsersPassTheChallengeBeforeTheirSessionStarts(t *testing.T) {
 	client.Post("/two-factor-challenge", url.Values{"code": {code}}).
 		AssertRedirect("/dashboard").
 		AssertAuthenticatedAs(&user)
+
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-failed", "subject_id": subjectKey(user.ID)})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "login", "subject_id": subjectKey(user.ID), "causer_id": user.ID})
 }
 
 func TestAnAuthenticationCodeWorksOnlyOnce(t *testing.T) {
@@ -139,7 +142,7 @@ func TestEnrollingAsksForThePasswordThenAWorkingCode(t *testing.T) {
 		AssertRedirect("/settings/two-factor")
 
 	client.AssertDatabaseMissing("users", db.Values{"id": user.ID, "two_factor_confirmed_at": nil})
-	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-enabled", "subject_id": user.ID, "causer_id": user.ID})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-enabled", "subject_id": subjectKey(user.ID), "causer_id": user.ID})
 	enabled := reloaded(t, client, &user)
 	client.ActingAs(&enabled).Get("/settings/two-factor").
 		AssertProp("enabled", true).
@@ -162,7 +165,7 @@ func TestTurningTwoFactorOffAndRegeneratingCodes(t *testing.T) {
 
 	client.ActingAs(&user).Delete("/settings/two-factor").AssertRedirect("/settings/two-factor")
 	client.AssertDatabaseHas("users", db.Values{"id": user.ID, "two_factor_secret": nil, "two_factor_confirmed_at": nil})
-	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-disabled", "subject_id": user.ID})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-disabled", "subject_id": subjectKey(user.ID)})
 }
 
 func TestTheSecretIsEncryptedAtRest(t *testing.T) {
@@ -190,7 +193,7 @@ func TestAdminsWithUserUpdateCanResetTwoFactor(t *testing.T) {
 	client.ActingAs(&manager).Post(path, nil).AssertRedirect("/setting/users")
 
 	client.AssertDatabaseHas("users", db.Values{"id": target.ID, "two_factor_secret": nil, "two_factor_confirmed_at": nil})
-	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-reset", "subject_id": target.ID, "causer_id": manager.ID})
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "two-factor-reset", "subject_id": subjectKey(target.ID), "causer_id": manager.ID})
 }
 
 func twoFactorClient(t *testing.T) *laraveltest.Client {

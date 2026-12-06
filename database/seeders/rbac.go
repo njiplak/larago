@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/hash"
 
 	"app/models"
+	"app/modules"
 	"app/services"
 )
 
@@ -17,7 +18,7 @@ func rbac(ctx context.Context) error {
 	svc := services.From(ctx)
 
 	var permissionIDs []int64
-	for _, name := range models.GuardedPermissions() {
+	for _, name := range modules.AllPermissions() {
 		permission, err := svc.Permissions.FindOrCreate(ctx, name)
 		if err != nil {
 			return err

@@ -1,0 +1,147 @@
+import {
+    BulkDeleteButton,
+    DeleteButton,
+    EditLink,
+    ExportLink,
+    Pager,
+    ResourceCard,
+<%- if .SoftDeletes %>
+    RestoreButton,
+<%- end %>
+<%- if .SearchColumns %>
+    SearchForm,
+<%- end %>
+    Toolbar,
+<%- if .SoftDeletes %>
+    TrashedSelect,
+<%- end %>
+    useListVisit,
+    useSelection,
+} from '@/components/resource-list';
+import { ResourceTable } from '@/components/resource-table';
+<%- if and .SoftDeletes (ge .TitleIndex 0) %>
+import { Badge } from '@/components/ui/badge';
+<%- end %>
+import { useCan } from '@/hooks/use-can';
+import AppLayout from '@/layouts/AppLayout';
+import type { <% .TSTypeImports %> } from '@/types';
+
+interface Props {
+    <% .PluralVar %>: Paginated<<% .Type %>>;
+    query: ListQuery;
+}
+
+export default function Index({ <% .PluralVar %>, query }: Props) {
+    const can = useCan();
+    const selection = useSelection();
+    const list = useListVisit('/<% .Path %>', query, <% .PluralVar %>.per_page, selection.clear);
+
+    return (
+        <ResourceCard
+            title="<% .Title %>"
+            description="Manage <% .PluralNoun %>."
+            create={can('<% .Snake %>.create') && { href: '/<% .Path %>/create', label: 'New <% .Noun %>' }}
+            actions={<ExportLink url="/<% .Path %>/export" query={query} />}
+        >
+            <Toolbar>
+<%- if .SearchColumns %>
+                <SearchForm
+                    value={query.filter?.search ?? ''}
+                    placeholder="Search <% .PluralNoun %>"
+                    onSearch={(search) => list({ filter: { search } })}
+                />
+<%- end %>
+<%- if .SoftDeletes %>
+                <TrashedSelect
+                    noun="<% .PluralNoun %>"
+                    value={query.filter?.trashed ?? ''}
+                    onChange={(trashed) => list({ filter: { trashed } })}
+                />
+<%- end %>
+                {can('<% .Snake %>.delete') && (
+                    <BulkDeleteButton
+                        url="/<% .Path %>/bulk-delete"
+                        noun="<% .PluralNoun %>"
+                        selected={selection.selected}
+                        onDeleted={selection.clear}
+                    />
+                )}
+            </Toolbar>
+
+            <ResourceTable
+                rows={<% .PluralVar %>.items}
+                sort={query.sort}
+                onSort={(sort) => list({ sort })}
+                empty="No <% .PluralNoun %> found."
+                selection={
+                    can('<% .Snake %>.delete')
+                        ? {
+                              ...selection,
+                              label: (<% .Var %>) => <% .RowLabel %>,
+<%- if .SoftDeletes %>
+                              canSelect: (<% .Var %>) => <% .Var %>.deleted_at === null,
+<%- end %>
+                          }
+                        : undefined
+                }
+                columns={[
+<%- range $i, $field := .Fields %>
+                    {
+                        id: '<% $field.Column %>',
+                        header: '<% $field.Label %>',
+<%- if $field.Sortable %>
+                        sort: '<% $field.Column %>',
+<%- end %>
+<%- if eq $i $.TitleIndex %>
+                        className: 'font-medium',
+<%- else if eq $field.Kind "text" %>
+                        className: 'max-w-80 truncate',
+<%- end %>
+<%- if and (eq $i $.TitleIndex) $.SoftDeletes %>
+                        cell: (<% $.Var %>) => (
+                            <>
+                                {<% $field.Cell $.Var %>}
+                                {<% $.Var %>.deleted_at !== null && (
+                                    <Badge variant="secondary" className="ml-2">
+                                        Deleted
+                                    </Badge>
+                                )}
+                            </>
+                        ),
+<%- else %>
+                        cell: (<% $.Var %>) => <% $field.Cell $.Var %>,
+<%- end %>
+                    },
+<%- end %>
+                ]}
+<%- if .SoftDeletes %>
+                actions={(<% .Var %>) =>
+                    <% .Var %>.deleted_at === null ? (
+                        <>
+                            {can('<% .Snake %>.update') && <EditLink href={`/<% .Path %>/${<% .Var %>.id}/edit`} />}
+                            {can('<% .Snake %>.delete') && (
+                                <DeleteButton url={`/<% .Path %>/${<% .Var %>.id}`} <% .DeleteConfirm %> />
+                            )}
+                        </>
+                    ) : (
+                        can('<% .Snake %>.delete') && <RestoreButton url={`/<% .Path %>/${<% .Var %>.id}/restore`} />
+                    )
+                }
+<%- else %>
+                actions={(<% .Var %>) => (
+                    <>
+                        {can('<% .Snake %>.update') && <EditLink href={`/<% .Path %>/${<% .Var %>.id}/edit`} />}
+                        {can('<% .Snake %>.delete') && (
+                            <DeleteButton url={`/<% .Path %>/${<% .Var %>.id}`} <% .DeleteConfirm %> />
+                        )}
+                    </>
+                )}
+<%- end %>
+            />
+
+            <Pager page={<% .PluralVar %>} onPage={(page) => list({ page })} />
+        </ResourceCard>
+    );
+}
+
+Index.layout = [AppLayout, { title: '<% .Title %>' }];

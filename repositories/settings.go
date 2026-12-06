@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"cmp"
 	"context"
 
 	laravel "go.laravel.com"
@@ -11,55 +12,94 @@ import (
 )
 
 type SettingRepository interface {
-	Repository[models.Setting]
+	Repository[models.Setting, int64]
 	Value(ctx context.Context, key, fallback string) (string, error)
-	Put(ctx context.Context, key, value string) error
+	Bool(ctx context.Context, key string, fallback bool) (bool, error)
+	Public(ctx context.Context) (map[string]any, error)
+	Put(ctx context.Context, setting models.Setting) error
 	HasTrashedKey(ctx context.Context, key string) (bool, error)
 }
 
 type settings struct {
-	CRUD[models.Setting]
+	CRUD[models.Setting, int64]
 }
 
 func NewSettings() SettingRepository {
-	return settings{CRUD[models.Setting]{
-		Sorts:       []string{"id", "key", "value", "created_at", "updated_at"},
+	return settings{CRUD[models.Setting, int64]{
+		Sorts:       []string{"id", "key", "value", "type", "public", "created_at", "updated_at"},
 		SoftDeletes: true,
 		Filters: map[string]Filter[models.Setting]{
 			"key":    Partial[models.Setting]("key"),
 			"value":  Partial[models.Setting]("value"),
+			"type":   Exact[models.Setting]("type"),
 			"search": searchSettings,
 		},
 	}}
 }
 
-// settingValue reads each key at most once per request, however many places ask for it.
-var settingValue = laravel.OnceFor(func(ctx context.Context, key string) (*string, error) {
+// settingNamed reads each key at most once per request, however many places ask for it.
+var settingNamed = laravel.OnceFor(func(ctx context.Context, key string) (*models.Setting, error) {
 	setting, err := model.Query[models.Setting]().WhereNull("deleted_at").WhereEq("key", key).First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
 
-	return setting.Value, nil
+	return &setting, err
+})
+
+// publicSettings reads the public settings at most once per request.
+var publicSettings = laravel.Once(func(ctx context.Context) ([]models.Setting, error) {
+	return model.Query[models.Setting]().WhereNull("deleted_at").WhereEq("public", true).OrderBy("key").Get(ctx)
 })
 
 // Value is the setting stored under key, or fallback when the key is missing, deleted, or empty.
 func (s settings) Value(ctx context.Context, key, fallback string) (string, error) {
-	value, err := settingValue(ctx, key)
-	if err != nil || value == nil {
+	setting, err := settingNamed(ctx, key)
+	if err != nil || setting == nil || setting.Value == nil || *setting.Value == "" {
 		return fallback, err
 	}
 
-	return *value, nil
+	return *setting.Value, nil
 }
 
-// Put stores value under key for seeders, restoring the setting if someone deleted it: a soft-deleted
-// row still holds its key, so creating a new one would hit the unique index.
-func (s settings) Put(ctx context.Context, key, value string) error {
-	_, _, err := model.UpdateOrCreate[models.Setting](ctx, db.Values{"key": key}, db.Values{"value": value, "deleted_at": nil})
+// Bool is the boolean setting stored under key, or fallback when it's missing, empty, or not a boolean.
+func (s settings) Bool(ctx context.Context, key string, fallback bool) (bool, error) {
+	setting, err := settingNamed(ctx, key)
+	if err != nil || setting == nil {
+		return fallback, err
+	}
+
+	value, err := setting.Decoded()
+	if enabled, ok := value.(bool); ok && err == nil {
+		return enabled, nil
+	}
+
+	return fallback, nil
+}
+
+// Public is every public setting's decoded value by key, for the pages. A value that no longer decodes
+// as its type is left out rather than breaking every page.
+func (s settings) Public(ctx context.Context) (map[string]any, error) {
+	public, err := publicSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	values := map[string]any{}
+	for _, setting := range public {
+		if value, err := setting.Decoded(); err == nil {
+			values[setting.Key] = value
+		}
+	}
+
+	return values, nil
+}
+
+// Put stores a setting by its key for seeders, restoring it if someone deleted it: a soft-deleted row
+// still holds its key, so creating a new one would hit the unique index.
+func (s settings) Put(ctx context.Context, setting models.Setting) error {
+	values := db.Values{"value": setting.Value, "type": cmp.Or(setting.Type, models.SettingText), "public": setting.Public, "deleted_at": nil}
+	_, _, err := model.UpdateOrCreate[models.Setting](ctx, db.Values{"key": setting.Key}, values)
 
 	return err
 }

@@ -1,0 +1,39 @@
+package repositories
+
+import (
+<%- if gt (len .SearchColumns) 1 %>
+	"go.laravel.com/model"
+
+<% end %>
+	"app/models"
+)
+
+type <% .Type %>Repository interface {
+	Repository[models.<% .Type %>, int64]
+}
+
+type <% .PluralVar %> struct {
+	CRUD[models.<% .Type %>, int64]
+}
+
+func New<% .Plural %>() <% .Type %>Repository {
+	return <% .PluralVar %>{CRUD[models.<% .Type %>, int64]{
+		Sorts: []string{<% .SortList %>},
+<%- if .SoftDeletes %>
+		SoftDeletes: true,
+<%- end %>
+<%- with .SearchColumns %>
+		Filters: map[string]Filter[models.<% $.Type %>]{
+			"search": <% if eq (len .) 1 %>Partial[models.<% $.Type %>](<% printf "%q" (index . 0) %>)<% else %>search<% $.Plural %><% end %>,
+		},
+<%- end %>
+	}}
+}
+<%- if gt (len .SearchColumns) 1 %>
+
+func search<% .Plural %>(q *model.Builder[models.<% .Type %>], value string) *model.Builder[models.<% .Type %>] {
+	return q.WhereGroup(func(q *model.Builder[models.<% .Type %>]) *model.Builder[models.<% .Type %>] {
+		return q<% range $i, $column := .SearchColumns %>.<% if $i %>Or<% end %>WhereLike(<% printf "%q" $column %>, "%"+value+"%", false)<% end %>
+	})
+}
+<%- end %>

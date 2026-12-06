@@ -1,0 +1,20 @@
+package migrations
+
+import (
+	"context"
+
+	"go.laravel.com/schema"
+)
+
+func <% .MigrationFunc %>(ctx context.Context) error {
+	return schema.Create(ctx, "<% .Table %>", func(table *schema.Blueprint) {
+		table.ID()
+<%- range .Fields %>
+		<% .ColumnCall %>
+<%- end %>
+		table.Timestamps()
+<%- if .SoftDeletes %>
+		table.SoftDeletes()
+<%- end %>
+	})
+}

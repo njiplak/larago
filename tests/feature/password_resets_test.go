@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
@@ -111,4 +112,5 @@ func TestUsersCanResetTheirPasswordWithTheEmailedLink(t *testing.T) {
 	if !hash.Check("brand-new-password", stored.Password) {
 		t.Fatal("the password was not reset")
 	}
+	client.AssertDatabaseHas("activity_log", db.Values{"event": "password-reset", "subject_id": subjectKey(user.ID)})
 }

@@ -1,10 +1,7 @@
 package twofactorchallenges
 
 import (
-	"time"
-
 	"go.laravel.com/auth"
-	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
@@ -12,11 +9,9 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/services"
 )
-
-// pendingLimit is how long a user who passed the password step has to enter their code.
-const pendingLimit = 5 * time.Minute
 
 type Challenge struct {
 	Code         string `json:"code"`
@@ -31,7 +26,7 @@ func (f *Challenge) Rules() validation.Rules {
 }
 
 func Create(r *web.Request) *web.Response {
-	if _, ok := pendingUserID(r); !ok {
+	if _, ok := actions.PendingLogIn(r); !ok {
 		return web.RedirectRoute("login")
 	}
 
@@ -41,7 +36,7 @@ func Create(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	id, ok := pendingUserID(r)
+	id, ok := actions.PendingLogIn(r)
 	if !ok {
 		return expired(r)
 	}
@@ -72,32 +67,22 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !passed {
+		if err := svc.Activities.RecordAuth(r, "two-factor-failed", &user, r.IP()); err != nil {
+			return web.Fail(err)
+		}
+
 		return web.Invalid(field, "The provided code was invalid.")
 	}
 
-	remember, _ := r.Session().Value[bool]("login.remember")
-	r.Session().Forget("login.id", "login.remember", "login.at")
-
-	if err := auth.Login(r, &user, remember); err != nil {
+	if err := actions.FinishLogIn(r, &user); err != nil {
 		return web.Fail(err)
 	}
 
 	return auth.RedirectIntendedRoute("dashboard")
 }
 
-func pendingUserID(r *web.Request) (int64, bool) {
-	id, ok := r.Session().Value[int64]("login.id")
-	if !ok {
-		return 0, false
-	}
-
-	startedAt, ok := r.Session().Value[int64]("login.at")
-
-	return id, ok && date.Now(r).Sub(time.Unix(startedAt, 0)) < pendingLimit
-}
-
 func expired(r *web.Request) *web.Response {
-	r.Session().Forget("login.id", "login.remember", "login.at")
+	actions.ForgetPendingLogIn(r)
 	inertia.Flash(r, "status", "Your sign-in timed out. Please log in again.")
 
 	return web.RedirectRoute("login")

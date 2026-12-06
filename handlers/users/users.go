@@ -52,6 +52,9 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if r.ExpectsJSON() {
+		return web.JSON(users)
+	}
 
 	roles, err := svc.Roles.Options(r)
 	if err != nil {

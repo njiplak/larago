@@ -3,7 +3,8 @@ import { Link, usePage } from '@inertiajs/react';
 import { buttonVariants } from '@/components/ui/button';
 
 export default function Home() {
-    const { user } = usePage().props.auth;
+    const { auth, features } = usePage().props;
+    const { user } = auth;
 
     return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background px-6 text-center">
@@ -18,9 +19,11 @@ export default function Home() {
                         <Link href="/login" className={buttonVariants({ variant: 'outline' })}>
                             Log in
                         </Link>
-                        <Link href="/register" className={buttonVariants()}>
-                            Register
-                        </Link>
+                        {features.registration === 'open' && (
+                            <Link href="/register" className={buttonVariants()}>
+                                Register
+                            </Link>
+                        )}
                     </>
                 )}
             </nav>
